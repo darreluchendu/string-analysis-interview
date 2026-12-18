@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>String Analysis</title>
+<style>
+  :root { --border:#d0d7de; --muted:#57606a; --bg:#f6f8fa; --accent:#0969da; --error:#cf222e; --ok:#1a7f37; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: #1f2328; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  textarea { width: 100%; min-height: 140px; resize: vertical; padding: 10px; font: inherit; border: 1px solid var(--border); border-radius: 6px; }
+  .counter { text-align: right; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+  .counter.over { color: var(--error); font-weight: 600; }
+  fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 16px 0; }
+  legend { font-size: 0.9rem; font-weight: 600; padding: 0 6px; }
+  fieldset label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; cursor: pointer; }
+  button { font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; padding: 9px 18px; cursor: pointer; }
+  button:disabled { background: #8c959f; cursor: not-allowed; }
+  button.secondary { background: #fff; color: #1f2328; border: 1px solid var(--border); font-weight: 400; }
+  .banner { display: none; padding: 10px 12px; border-radius: 6px; margin-bottom: 16px; }
+  .banner.error { display: block; background: #ffebe9; border: 1px solid #ff818266; color: var(--error); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { width: 220px; color: var(--muted); font-weight: 600; }
+  .chip { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; margin: 2px 4px 2px 0; font-size: 0.9rem; }
+  .chip b { color: var(--accent); }
+  footer { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+  footer a { color: var(--accent); }
+  #status { font-size: 0.85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>String Analysis</h1>
+  <p class="sub">Paste any text and pick the analyses you want. Results appear below — no technical knowledge needed.</p>
+
+  <div id="banner" class="banner" role="alert" aria-live="polite"></div>
+
+  <form id="form" class="card">
+    <label for="text"><b>Text to analyse</b></label><br>
+    <textarea id="text" placeholder="Paste or type text here…" autofocus></textarea>
+    <div class="counter" id="counter">0 / 10,000 characters</div>
+
+    <fieldset id="analyses">
+      <legend>Analyses</legend>
+      <!-- checkboxes injected from GET /health so the UI never hardcodes the list -->
+    </fieldset>
+
+    <button type="submit" id="analyze" disabled>Analyse</button>
+    <button type="button" id="copy" class="secondary" disabled>Copy JSON</button>
+    <span id="status"></span>
+  </form>
+
+  <section class="card" id="results-card" hidden>
+    <h2 style="font-size:1.1rem;margin-top:0">Results</h2>
+    <table id="results"><tbody></tbody></table>
+  </section>
+
+  <footer>
+    <span id="status-line"></span> ·
+    <a href="/docs">API documentation (OpenAPI)</a> ·
+    <a href="/health">health</a>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const textEl = $("text"), counterEl = $("counter"), bannerEl = $("banner"),
+      analysesEl = $("analyses"), submitBtn = $("analyze"), copyBtn = $("copy"),
+      resultsCard = $("results-card"), resultsBody = document.querySelector("#results tbody"),
+      statusLine = $("status-line");
+let maxChars = 10000;          // replaced from /health at load
+let lastResponse = null;       // kept for "Copy JSON"
+
+// --- bootstrapping: ask the API for its limits + available analyses ---------
+// Single source of truth: if an analysis is added server-side, it appears here
+// without touching this file.
+async function loadMeta() {
+  try {
+    const res = await fetch("/health");
+    if (!res.ok) throw new Error("health check failed");
+    const meta = await res.json();
+    maxChars = meta.max_input_chars;
+    statusLine.textContent = `API ${meta.version} · limit ${meta.max_input_chars.toLocaleString()} chars`;
+    for (const name of meta.analyses) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.name = "analysis";
+      input.value = name;
+      if (name === "word_count") input.checked = true;   // sensible default
+      label.append(input, document.createTextNode(" " + name.replace(/_/g, " ")));
+      analysesEl.append(label);
+    }
+    updateCounter();
+  } catch (err) {
+    showError("Could not reach the analysis service. Is it running?");
+  }
+}
+
+function updateCounter() {
+  const n = textEl.value.length;
+  counterEl.textContent = `${n.toLocaleString()} / ${maxChars.toLocaleString()} characters`;
+  counterEl.classList.toggle("over", n > maxChars);
+  refreshButton();
+}
+
+function refreshButton() {
+  const anyChecked = analysesEl.querySelectorAll("input:checked").length > 0;
+  submitBtn.disabled = textEl.value.length === 0 || textEl.value.length > maxChars || !anyChecked;
+}
+
+function showError(message) {
+  bannerEl.textContent = message;
+  bannerEl.className = "banner error";
+}
+function clearError() { bannerEl.className = "banner"; bannerEl.textContent = ""; }
+
+// --- rendering ---------------------------------------------------------------
+function renderValue(value) {
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "—";
+    // top_words shape: [{word, count}, …]
+    if (value.every((v) => v && typeof v === "object" && "word" in v && "count" in v)) {
+      const frag = document.createDocumentFragment();
+      for (const item of value) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.innerHTML = "";                       // never trust text with HTML
+        chip.append(document.createTextNode(item.word + " "));
+        const b = document.createElement("b");
+        b.textContent = "×" + item.count;
+        chip.append(b);
+        frag.append(chip);
+      }
+      return frag;
+    }
+    return JSON.stringify(value);
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ");
+  }
+  return String(value);
+}
+
+function renderResults(data) {
+  resultsBody.innerHTML = "";
+  for (const name of data.analyses) {
+    const row = document.createElement("tr");
+    const th = document.createElement("th");
+    th.textContent = name.replace(/_/g, " ");
+    const td = document.createElement("td");
+    const content = renderValue(data.results[name]);
+    if (content instanceof Node) td.append(content); else td.textContent = content;
+    row.append(th, td);
+    resultsBody.append(row);
+  }
+  const metaRow = document.createElement("tr");
+  metaRow.innerHTML = "";
+  const th = document.createElement("th"); th.textContent = "meta";
+  const td = document.createElement("td");
+  td.textContent = `${data.meta.input_chars.toLocaleString()} chars analysed in ${data.meta.processing_ms} ms`;
+  metaRow.append(th, td);
+  resultsBody.append(metaRow);
+  resultsCard.hidden = false;
+}
+
+// --- submit ------------------------------------------------------------------
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearError();
+  const selected = [...analysesEl.querySelectorAll("input:checked")].map((i) => i.value);
+  const query = new URLSearchParams({ analyses: selected.join(",") });
+  submitBtn.disabled = true;
+  $("status").textContent = "Analysing…";
+  try {
+    const res = await fetch(`/analyze?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: textEl.value }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const err = data && data.error ? data.error : {};
+      let msg = err.message || `Request failed (HTTP ${res.status})`;
+      if (err.details && err.details.valid_analyses) msg += ` — valid: ${err.details.valid_analyses.join(", ")}`;
+      showError(msg);
+      resultsCard.hidden = true;
+      return;
+    }
+    lastResponse = data;
+    copyBtn.disabled = false;
+    renderResults(data);
+  } catch (err) {
+    showError("Network error — could not reach the API.");
+  } finally {
+    $("status").textContent = "";
+    refreshButton();
+  }
+});
+
+copyBtn.addEventListener("click", async () => {
+  if (!lastResponse) return;
+  await navigator.clipboard.writeText(JSON.stringify(lastResponse, null, 2));
+  copyBtn.textContent = "Copied!";
+  setTimeout(() => { copyBtn.textContent = "Copy JSON"; }, 1500);
+});
+
+textEl.addEventListener("input", updateCounter);
+analysesEl.addEventListener("change", refreshButton);
+loadMeta();
+</script>
+</body>
+</html>
