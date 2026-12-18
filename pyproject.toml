@@ -26,6 +26,9 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# docs/walkthrough.md embeds illustrative excerpts with `...` placeholders;
+# ruff format would reflow them into invalid Python. Formatting stays off for it.
+extend-exclude = ["docs/walkthrough.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

@@ -524,14 +524,16 @@ can inject a fake settings object.</p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">create_app</span><span class="p">(</span><span class="n">settings</span><span class="p">:</span> <span class="n">Settings</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FastAPI</span><span class="p">:</span>
     <span class="n">settings</span> <span class="o">=</span> <span class="n">settings</span> <span class="ow">or</span> <span class="n">get_settings</span><span class="p">()</span>
     <span class="n">analyses</span> <span class="o">=</span> <span class="n">build_analyses</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+    <span class="n">available</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">ANALYSIS_DESCRIPTIONS</span><span class="p">)</span>
+
+    <span class="n">_configure_logging</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">log_level</span><span class="p">)</span>
 
     <span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span>
         <span class="n">title</span><span class="o">=</span><span class="s2">"String Analysis API"</span><span class="p">,</span>
         <span class="n">version</span><span class="o">=</span><span class="n">VERSION</span><span class="p">,</span>
         <span class="n">description</span><span class="o">=</span><span class="p">(</span>
-            <span class="s2">"Analyses a string for word count, character count, sentence count, "</span>
-            <span class="s2">"reading time and top words. "</span>
-            <span class="sa">f</span><span class="s2">"Requests are limited to </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters (HTTP 413)."</span>
+            <span class="s2">"Analyses a submitted string and returns the selected analyses as JSON. "</span>
+            <span class="sa">f</span><span class="s2">"Maximum input size: </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters (HTTP 413 when exceeded)."</span>
         <span class="p">),</span>
     <span class="p">)</span>
     <span class="n">_register_error_handlers</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
@@ -557,31 +559,49 @@ can inject a fake settings object.</p>
   config; the module-level <code>app = create_app()</code> is what uvicorn imports. Tests build
   their own app with <code>max_input_chars=50</code> and assert the limit logic on the <em>identical</em>
   code path — including that the error body reports <code>50</code>.</li>
-<li><strong>Sync handlers, no <code>async def</code> needed</strong>: FastAPI runs sync route functions in a
-  threadpool. With CPU-bound pure functions under ~1ms and one user, <code>async</code> would add
-  ceremony without throughput (DECISIONS #1). If the work were heavy, it would move to
-  a task queue instead.</li>
+<li><strong><code>async def</code> handlers with zero awaits</strong>: routes are declared <code>async def</code> (the
+  size-guard middleware must be async in starlette, and the routes follow suit) but
+  nothing inside blocks — the analyses are synchronous pure functions running in
+  ~1ms. If the work were ever heavy, it would move to a task queue rather than block
+  the event loop (DECISIONS #1).</li>
 </ul>
 <h3 id="the-analyze-route-step-by-step">The <code>/analyze</code> route, step by step</h3>
 <div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/analyze"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">AnalyzeResponse</span><span class="p">,</span> <span class="n">responses</span><span class="o">=</span><span class="p">{</span><span class="mi">413</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span> <span class="mi">422</span><span class="p">:</span> <span class="o">...</span><span class="p">})</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">analyze</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">AnalyzeRequest</span><span class="p">,</span> <span class="n">analyses</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">analyze</span><span class="p">(</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">AnalyzeRequest</span><span class="p">,</span>
+    <span class="n">analyses_param</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="s2">"analyses"</span><span class="p">,</span> <span class="n">description</span><span class="o">=...</span><span class="p">),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AnalyzeResponse</span><span class="p">:</span>
     <span class="c1"># Authoritative limit: covers chunked bodies (no Content-Length) and</span>
     <span class="c1"># unicode escapes alike.</span>
-    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">payload</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
-            <span class="mi">413</span><span class="p">,</span> <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
-            <span class="sa">f</span><span class="s2">"Input exceeds the maximum of </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters."</span><span class="p">,</span>
-            <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"max_chars"</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">,</span>
-                     <span class="s2">"received_chars"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">payload</span><span class="o">.</span><span class="n">text</span><span class="p">)},</span>
+            <span class="mi">413</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"input exceeds the maximum of </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"max_input_chars"</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">,</span>
+                <span class="s2">"received_chars"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
+            <span class="p">},</span>
         <span class="p">)</span>
 
-    <span class="n">requested</span> <span class="o">=</span> <span class="n">_parse_requested_analyses</span><span class="p">(</span><span class="n">analyses</span><span class="p">,</span> <span class="n">settings</span><span class="p">)</span>
+    <span class="n">requested</span> <span class="o">=</span> <span class="n">_parse_requested_analyses</span><span class="p">(</span><span class="n">analyses_param</span><span class="p">,</span> <span class="n">available</span><span class="p">)</span>
 
     <span class="n">started</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-    <span class="n">results</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">analyses</span><span class="p">[</span><span class="n">name</span><span class="p">](</span><span class="n">payload</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">}</span>
-    <span class="n">processing_ms</span> <span class="o">=</span> <span class="nb">round</span><span class="p">((</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">started</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
-    <span class="o">...</span>
-    <span class="k">return</span> <span class="n">AnalyzeResponse</span><span class="p">(</span><span class="n">analyses</span><span class="o">=</span><span class="n">requested</span><span class="p">,</span> <span class="n">results</span><span class="o">=</span><span class="n">results</span><span class="p">,</span> <span class="n">meta</span><span class="o">=</span><span class="n">ResponseMeta</span><span class="p">(</span><span class="o">...</span><span class="p">))</span>
+    <span class="n">results</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">analyses</span><span class="p">[</span><span class="n">name</span><span class="p">](</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">}</span>
+    <span class="n">elapsed_ms</span> <span class="o">=</span> <span class="nb">round</span><span class="p">((</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">started</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+
+    <span class="c1"># Log metadata only — never the user's text (privacy by default).</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+        <span class="s2">"analyze ok chars=</span><span class="si">%d</span><span class="s2"> analyses=</span><span class="si">%s</span><span class="s2"> processing_ms=</span><span class="si">%.2f</span><span class="s2">"</span><span class="p">,</span>
+        <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
+        <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">requested</span><span class="p">),</span>
+        <span class="n">elapsed_ms</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">AnalyzeResponse</span><span class="p">(</span>
+        <span class="n">analyses</span><span class="o">=</span><span class="n">requested</span><span class="p">,</span>
+        <span class="n">results</span><span class="o">=</span><span class="n">results</span><span class="p">,</span>
+        <span class="n">meta</span><span class="o">=</span><span class="n">ResponseMeta</span><span class="p">(</span><span class="n">processing_ms</span><span class="o">=</span><span class="n">elapsed_ms</span><span class="p">,</span> <span class="n">input_chars</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)),</span>
+    <span class="p">)</span>
 </code></pre></div>
 
 <p>Ordering is deliberate: size check before any work; parse/validate the query param
@@ -589,53 +609,69 @@ before running analyses; time only the analysis execution (not parsing) so the m
 means what it says. <code>responses={413: ..., 422: ...}</code> documents both error shapes in
 the OpenAPI UI.</p>
 <h3 id="query-param-parsing-_parse_requested_analyses">Query-param parsing (<code>_parse_requested_analyses</code>)</h3>
-<div class="highlight"><pre><span></span><code><span class="n">valid</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">ANALYSIS_DESCRIPTIONS</span><span class="p">)</span>           <span class="c1"># registry order</span>
-<span class="k">if</span> <span class="ow">not</span> <span class="n">raw</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">raw</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
-    <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span><span class="mi">400</span><span class="p">,</span> <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span> <span class="s2">"Query param 'analyses' is required..."</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
-<span class="n">requested</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)):</span>
-    <span class="k">if</span> <span class="n">token</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">valid</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span><span class="mi">422</span><span class="p">,</span> <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"Unknown analysis '</span><span class="si">{</span><span class="n">token</span><span class="si">}</span><span class="s2">'."</span><span class="p">,</span>
-                       <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"valid_analyses"</span><span class="p">:</span> <span class="n">valid</span><span class="p">})</span>
-    <span class="k">if</span> <span class="n">token</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">:</span>
-        <span class="n">requested</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
-<span class="k">return</span> <span class="n">requested</span>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">_parse_requested_analyses</span><span class="p">(</span><span class="n">raw</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">available</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
+            <span class="mi">422</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span>
+            <span class="s2">"no analyses requested; provide at least one via the 'analyses' query parameter"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"valid_analyses"</span><span class="p">:</span> <span class="n">available</span><span class="p">},</span>
+        <span class="p">)</span>
+    <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">available</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
+            <span class="mi">422</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"unknown analyses: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"valid_analyses"</span><span class="p">:</span> <span class="n">available</span><span class="p">,</span> <span class="s2">"unknown"</span><span class="p">:</span> <span class="n">unknown</span><span class="p">},</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">names</span><span class="p">))</span>  <span class="c1"># dedupe, order preserved</span>
 </code></pre></div>
 
-<p>Case-insensitive, whitespace-tolerant, duplicates collapsed order-preserving. Repeated
-<code>?analyses=</code> query params follow starlette's built-in rule: <strong>last value wins</strong> (a
-deliberate framework default, documented — DECISIONS "Minor defaults").</p>
+<p>Case-insensitive, whitespace-tolerant; <strong>all</strong> unknown names are reported at once
+(not one per request); duplicates collapsed order-preserving via <code>dict.fromkeys</code>. A
+<em>missing</em> <code>analyses</code> param never reaches this function — FastAPI's required-query
+validation catches it and lands in the same 422 envelope. Repeated <code>?analyses=</code> query
+params follow starlette's built-in rule: <strong>last value wins</strong> (a deliberate framework
+default, documented — DECISIONS "Minor defaults").</p>
 <h3 id="the-size-guard-middleware">The size-guard middleware</h3>
 <div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">size_guard</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span> <span class="o">!=</span> <span class="s2">"GET"</span> <span class="ow">and</span> <span class="n">request</span><span class="o">.</span><span class="n">url</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"/analyze"</span><span class="p">):</span>
-        <span class="n">limit</span> <span class="o">=</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_bytes</span>
-        <span class="n">length</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"content-length"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">length</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">try</span><span class="p">:</span>
-                <span class="n">declared</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">length</span><span class="p">)</span>
-            <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
-                <span class="n">declared</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="k">if</span> <span class="n">declared</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">declared</span> <span class="o">&gt;</span> <span class="n">limit</span><span class="p">:</span>
-                <span class="k">return</span> <span class="n">error_response</span><span class="p">(</span><span class="mi">413</span><span class="p">,</span> <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
-                                      <span class="sa">f</span><span class="s2">"Request body exceeds the </span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2">-byte limit."</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">reject_oversized_body</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+    <span class="n">length</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"content-length"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span> <span class="o">==</span> <span class="s2">"POST"</span> <span class="ow">and</span> <span class="n">length</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">declared</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">length</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="n">declared</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>  <span class="c1"># nonsense header — let normal handling deal with it</span>
+        <span class="k">if</span> <span class="n">declared</span> <span class="o">&gt;</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_bytes</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"rejected oversize request: content-length=</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">length</span><span class="p">)</span>
+            <span class="n">max_chars</span> <span class="o">=</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span>
+            <span class="k">return</span> <span class="n">error_response</span><span class="p">(</span>
+                <span class="mi">413</span><span class="p">,</span>
+                <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
+                <span class="sa">f</span><span class="s2">"request body exceeds the maximum size (</span><span class="si">{</span><span class="n">max_chars</span><span class="si">}</span><span class="s2"> characters of text)"</span><span class="p">,</span>
+                <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"max_input_chars"</span><span class="p">:</span> <span class="n">max_chars</span><span class="p">},</span>
+            <span class="p">)</span>
     <span class="k">return</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
 </code></pre></div>
 
 <p>Two-layer enforcement, and an honest caveat (README states it too):</p>
 <ol>
-<li>This middleware reads only the <strong>declared</strong> <code>Content-Length</code> and rejects before any
-   body is read or buffered — a 1 GB upload never touches memory.</li>
+<li>This middleware reads only the <strong>declared</strong> <code>Content-Length</code> (on POSTs) and rejects
+   before any body is read or buffered — a 1 GB upload <em>declaring</em> its size never
+   touches memory.</li>
 <li>A client can omit or lie about Content-Length (chunked transfer). For those, the
-   route's <code>len(text)</code> check is authoritative — but starlette has already buffered the
-   whole body by then. A production hardening step: cap <code>Content-Length</code> at a reverse
-   proxy/ASGI server for chunked clients. Not done here because it needs deployment-
-   specific config, and the 10k-char API limit is the product decision anyway.</li>
+   route's <code>len(body.text)</code> check is authoritative — but starlette has already
+   buffered the whole body by then. A production hardening step: cap the body at a
+   reverse proxy/ASGI server for chunked clients. Not done here because it needs
+   deployment-specific config, and the 10k-char API limit is the product decision
+   anyway.</li>
 </ol>
 <p>The route re-checks (defence in depth): if middleware ordering ever changes, the limit
-still holds. The non-numeric-header guard matters because starlette <em>raises</em> on a
-malformed Content-Length header inside <code>call_next</code> — catching it here converts that
-into the same 413 envelope instead of a 500.</p>
+still holds. A malformed (non-numeric) Content-Length header is deliberately <em>not</em>
+second-guessed: the guard sets <code>declared = -1</code> and lets normal handling deal with it,
+so such requests still leave the standard error path rather than a bespoke one.</p>
 <h3 id="error-handlers-four-all-producing-one-envelope">Error handlers — four, all producing one envelope</h3>
 <table>
 <thead>
@@ -657,27 +693,28 @@ into the same 413 envelope instead of a 500.</p>
 <td><code>validation_exception_handler</code></td>
 <td><code>RequestValidationError</code> (pydantic at the boundary)</td>
 <td>422</td>
-<td>details sanitised to <code>{field: msg}</code> — never includes <code>input</code> (the submitted value), so error bodies can't echo user content back</td>
+<td>details is a list of <code>{field, message, type}</code> — pydantic's <code>input</code> (the submitted value) is dropped, so error bodies can't echo user content back</td>
 </tr>
 <tr>
 <td><code>http_exception_handler</code></td>
 <td><code>StarletteHTTPException</code> (404, 405…)</td>
 <td>its own</td>
-<td>unknown path → <code>not_found</code> with the <em>requested</em> path, not a redirect target</td>
+<td>404 → <code>not_found</code>, 405 → <code>method_not_allowed</code>, anything else → <code>http_error</code>; message is starlette's detail text</td>
 </tr>
 <tr>
 <td><code>unhandled_error_handler</code></td>
 <td>anything unexpected</td>
 <td>500</td>
-<td><strong>traceback logged server-side; client gets a generic message</strong> — internal paths and stack frames never cross the wire (asserted by <code>test_500_does_not_leak_internals</code>)</td>
+<td><strong>traceback logged server-side; client gets a generic message</strong> — internal paths and stack frames never cross the wire (asserted by <code>test_500_uses_envelope_without_leaking_internals</code>)</td>
 </tr>
 </tbody>
 </table>
-<p><code>logging.basicConfig</code> runs at import time inside <code>_configure_logging()</code> so logs follow
-the configured level from the very first request; <code>access = False</code> keeps uvicorn's
-per-request lines off, since <code>analyze</code> logs its own line <em>with the limit</em>.</p>
+<p><code>_configure_logging(settings.log_level)</code> runs inside the factory, before any request,
+so the configured level and format apply from the very first line logged. Uvicorn's
+own access log stays at its default; the app adds one metadata line per successful
+analysis.</p>
 <h3 id="what-gets-logged-and-what-never-does">What gets logged (and what never does)</h3>
-<div class="highlight"><pre><span></span><code><span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"analyze analyses=</span><span class="si">%s</span><span class="s2"> chars=</span><span class="si">%d</span><span class="s2"> ms=</span><span class="si">%.3f</span><span class="s2">"</span><span class="p">,</span> <span class="n">requested</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">payload</span><span class="o">.</span><span class="n">text</span><span class="p">),</span> <span class="n">processing_ms</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"analyze ok chars=</span><span class="si">%d</span><span class="s2"> analyses=</span><span class="si">%s</span><span class="s2"> processing_ms=</span><span class="si">%.2f</span><span class="s2">"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">requested</span><span class="p">),</span> <span class="n">elapsed_ms</span><span class="p">)</span>
 </code></pre></div>
 
 <p>Analysis names, character count, duration — never the text itself. The same for error
@@ -724,24 +761,30 @@ form. The result row shows <code>meta</code> too: <code>123 chars analysed in 0.
   <code>"3.14"</code>, apostrophes, unicode words, tie-breaking).</li>
 <li><code>build_analyses</code> wiring: reading_time honours an injected <code>reading_wpm</code>.</li>
 <li>Registry consistency: <code>ANALYSIS_DESCRIPTIONS</code> keys == function map keys.</li>
-<li><code>TestConfigValidation</code>: <code>max_input_chars=0</code> raises (the <code>gt=0</code> constraint).</li>
+<li><code>TestConfigValidation</code>: <code>max_input_chars=0</code> and <code>reading_wpm=-10</code> both raise
+  <code>ValidationError</code> (the <code>gt=0</code> constraints).</li>
 </ul>
 <p><code>tests/test_api.py</code> — integration, <code>TestClient</code> against <code>create_app</code>:</p>
 <ul>
 <li>200 with all analyses; subset selection honoured in request order.</li>
 <li>Case-insensitivity (<code>WORD_COUNT</code>), whitespace tolerance, duplicate collapsing.</li>
-<li>Missing param → 400; unknown name → 422 with <code>valid_analyses</code> in details.</li>
+<li>Missing or empty param → 422 <code>validation_error</code>; unknown name → 422 with
+  <code>valid_analyses</code> <strong>and</strong> the <code>unknown</code> list in details; malformed JSON body → 422.</li>
 <li><strong>Limit enforcement</strong>: app built with <code>max_input_chars=50</code> — 51 chars → 413,
-  50 chars → 200, and the error body reports <code>max_chars: 50</code> (proves config
-  injection works end to end).</li>
-<li><strong>Oversized Content-Length pre-check</strong>: 200k-byte declared body → 413 without
-  running an analysis.</li>
-<li><strong>Escaped-unicode regression</strong> (post-review): 50 CJK characters JSON-dumped with
-  <code>ensure_ascii=True</code> (≈300 wire bytes) at a 50-char limit → <strong>200, not 413</strong>. This
-  pins the <code>×12</code> byte bound against the false-rejection bug.</li>
+  50 chars → 200, and the error body reports <code>max_input_chars: 50</code> (proves
+  config injection works end to end).</li>
+<li><strong>Oversized Content-Length pre-check</strong>: against the 50-char-limit app (byte bound
+  50×12+4096 = 4,696), a 5,000-byte body → 413 from the middleware — the route never
+  runs.</li>
+<li><strong>Escaped-unicode regression</strong> (post-review): 10,000 CJK characters — exactly at
+  the default limit — JSON-dumped with <code>ensure_ascii=True</code>, so the wire body exceeds
+  40 KB → <strong>200, not 413</strong>, with <code>meta.input_chars == 10_000</code>. This pins the <code>×12</code>
+  byte bound against the false-rejection bug.</li>
 <li>404 unknown path, 405 wrong method, both in envelope shape.</li>
-<li><strong>500 no-leak</strong>: a route registered inside the test that raises <code>RuntimeError</code> →
-  response carries only "Internal server error", never the exception message.</li>
+<li><strong>500 no-leak</strong>: the test monkeypatches <code>app.analysis.word_count</code> to raise
+  <code>RuntimeError("secret internal detail")</code> <em>before</em> <code>create_app</code> (so <code>build_analyses</code>
+  binds the broken function) and runs with <code>raise_server_exceptions=False</code> → 500
+  envelope, and the string "secret" appears nowhere in the response.</li>
 <li>Health shape and metadata correctness.</li>
 </ul>
 <p>What is <em>not</em> covered (and why): browser behaviour (Playwright is the agreed next

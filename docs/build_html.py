@@ -134,7 +134,7 @@ def main() -> None:
         text = src.read_text(encoding="utf-8")
         body = _convert(text)
         dst.write_text(render_page(page_title, body, page_title), encoding="utf-8")
-        print(f"wrote {dst.relative_to(REPO)} ({len(body)//1024} KiB body)")
+        print(f"wrote {dst.relative_to(REPO)} ({len(body) // 1024} KiB body)")
 
 
 if __name__ == "__main__":

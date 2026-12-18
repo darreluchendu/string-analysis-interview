@@ -15,8 +15,10 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
   `TestClient` gives real HTTP integration tests without running a server; it is the
   standard production-shaped Python stack in 2026.
 - **Trade-off accepted:** third-party dependency, and some "magic" (dependency
-  injection, response models) I must be able to explain. Mitigation: all route handlers
-  are plain synchronous functions — no async/event-loop complexity in the codebase.
+  injection, response models) I must be able to explain. Mitigation: the analysis
+  layer is plain synchronous pure functions; route handlers are `async def` (the
+  middleware must be) but contain no awaits and never block — nothing to reason about
+  at event-loop level.
 - **Revisit if:** the team standardises on Flask/Django, or a hard dependency-minimal
   requirement appears (then stdlib/Flask, at the cost of hand-rolled validation+docs).
 

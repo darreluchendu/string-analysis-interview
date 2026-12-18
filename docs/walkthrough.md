@@ -323,14 +323,16 @@ Structure, top to bottom: module docstring (layering + error contract) → impor
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     analyses = build_analyses(settings)
+    available = sorted(ANALYSIS_DESCRIPTIONS)
+
+    _configure_logging(settings.log_level)
 
     app = FastAPI(
         title="String Analysis API",
         version=VERSION,
         description=(
-            "Analyses a string for word count, character count, sentence count, "
-            "reading time and top words. "
-            f"Requests are limited to {settings.max_input_chars} characters (HTTP 413)."
+            "Analyses a submitted string and returns the selected analyses as JSON. "
+            f"Maximum input size: {settings.max_input_chars} characters (HTTP 413 when exceeded)."
         ),
     )
     _register_error_handlers(app)
@@ -355,33 +357,51 @@ app = create_app()  # module-level instance used by uvicorn and tests
   config; the module-level `app = create_app()` is what uvicorn imports. Tests build
   their own app with `max_input_chars=50` and assert the limit logic on the *identical*
   code path — including that the error body reports `50`.
-- **Sync handlers, no `async def` needed**: FastAPI runs sync route functions in a
-  threadpool. With CPU-bound pure functions under ~1ms and one user, `async` would add
-  ceremony without throughput (DECISIONS #1). If the work were heavy, it would move to
-  a task queue instead.
+- **`async def` handlers with zero awaits**: routes are declared `async def` (the
+  size-guard middleware must be async in starlette, and the routes follow suit) but
+  nothing inside blocks — the analyses are synchronous pure functions running in
+  ~1ms. If the work were ever heavy, it would move to a task queue rather than block
+  the event loop (DECISIONS #1).
 
 ### The `/analyze` route, step by step
 
 ```python
 @app.post("/analyze", response_model=AnalyzeResponse, responses={413: ..., 422: ...})
-async def analyze(payload: AnalyzeRequest, analyses: str | None = None) -> Any:
+async def analyze(
+    body: AnalyzeRequest,
+    analyses_param: str = Query(..., alias="analyses", description=...),
+) -> AnalyzeResponse:
     # Authoritative limit: covers chunked bodies (no Content-Length) and
     # unicode escapes alike.
-    if len(payload.text) > settings.max_input_chars:
+    if len(body.text) > settings.max_input_chars:
         raise ApiError(
-            413, ErrorCode.INPUT_TOO_LARGE,
-            f"Input exceeds the maximum of {settings.max_input_chars} characters.",
-            details={"max_chars": settings.max_input_chars,
-                     "received_chars": len(payload.text)},
+            413,
+            ErrorCode.INPUT_TOO_LARGE,
+            f"input exceeds the maximum of {settings.max_input_chars} characters",
+            details={
+                "max_input_chars": settings.max_input_chars,
+                "received_chars": len(body.text),
+            },
         )
 
-    requested = _parse_requested_analyses(analyses, settings)
+    requested = _parse_requested_analyses(analyses_param, available)
 
     started = time.perf_counter()
-    results = {name: analyses[name](payload.text) for name in requested}
-    processing_ms = round((time.perf_counter() - started) * 1000, 3)
-    ...
-    return AnalyzeResponse(analyses=requested, results=results, meta=ResponseMeta(...))
+    results = {name: analyses[name](body.text) for name in requested}
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+
+    # Log metadata only — never the user's text (privacy by default).
+    logger.info(
+        "analyze ok chars=%d analyses=%s processing_ms=%.2f",
+        len(body.text),
+        ",".join(requested),
+        elapsed_ms,
+    )
+    return AnalyzeResponse(
+        analyses=requested,
+        results=results,
+        meta=ResponseMeta(processing_ms=elapsed_ms, input_chars=len(body.text)),
+    )
 ```
 
 Ordering is deliberate: size check before any work; parse/validate the query param
@@ -392,74 +412,91 @@ the OpenAPI UI.
 ### Query-param parsing (`_parse_requested_analyses`)
 
 ```python
-valid = list(ANALYSIS_DESCRIPTIONS)           # registry order
-if not raw or not raw.strip():
-    raise ApiError(400, ErrorCode.VALIDATION_ERROR, "Query param 'analyses' is required...", ...)
-requested: list[str] = []
-for token in (t.strip().lower() for t in raw.split(",")):
-    if token not in valid:
-        raise ApiError(422, ErrorCode.VALIDATION_ERROR, f"Unknown analysis '{token}'.",
-                       details={"valid_analyses": valid})
-    if token not in requested:
-        requested.append(token)
-return requested
+def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
+    names = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    if not names:
+        raise ApiError(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "no analyses requested; provide at least one via the 'analyses' query parameter",
+            details={"valid_analyses": available},
+        )
+    unknown = [name for name in names if name not in available]
+    if unknown:
+        raise ApiError(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            f"unknown analyses: {', '.join(unknown)}",
+            details={"valid_analyses": available, "unknown": unknown},
+        )
+    return list(dict.fromkeys(names))  # dedupe, order preserved
 ```
 
-Case-insensitive, whitespace-tolerant, duplicates collapsed order-preserving. Repeated
-`?analyses=` query params follow starlette's built-in rule: **last value wins** (a
-deliberate framework default, documented — DECISIONS "Minor defaults").
+Case-insensitive, whitespace-tolerant; **all** unknown names are reported at once
+(not one per request); duplicates collapsed order-preserving via `dict.fromkeys`. A
+*missing* `analyses` param never reaches this function — FastAPI's required-query
+validation catches it and lands in the same 422 envelope. Repeated `?analyses=` query
+params follow starlette's built-in rule: **last value wins** (a deliberate framework
+default, documented — DECISIONS "Minor defaults").
 
 ### The size-guard middleware
 
 ```python
 @app.middleware("http")
-async def size_guard(request, call_next):
-    if request.method != "GET" and request.url.path.startswith("/analyze"):
-        limit = settings.max_input_bytes
-        length = request.headers.get("content-length")
-        if length is not None:
-            try:
-                declared = int(length)
-            except ValueError:
-                declared = None
-            if declared is not None and declared > limit:
-                return error_response(413, ErrorCode.INPUT_TOO_LARGE,
-                                      f"Request body exceeds the {limit}-byte limit.", ...)
+async def reject_oversized_body(request: Request, call_next):
+    length = request.headers.get("content-length")
+    if request.method == "POST" and length is not None:
+        try:
+            declared = int(length)
+        except ValueError:
+            declared = -1  # nonsense header — let normal handling deal with it
+        if declared > settings.max_input_bytes:
+            logger.warning("rejected oversize request: content-length=%s", length)
+            max_chars = settings.max_input_chars
+            return error_response(
+                413,
+                ErrorCode.INPUT_TOO_LARGE,
+                f"request body exceeds the maximum size ({max_chars} characters of text)",
+                details={"max_input_chars": max_chars},
+            )
     return await call_next(request)
 ```
 
 Two-layer enforcement, and an honest caveat (README states it too):
 
-1. This middleware reads only the **declared** `Content-Length` and rejects before any
-   body is read or buffered — a 1 GB upload never touches memory.
+1. This middleware reads only the **declared** `Content-Length` (on POSTs) and rejects
+   before any body is read or buffered — a 1 GB upload *declaring* its size never
+   touches memory.
 2. A client can omit or lie about Content-Length (chunked transfer). For those, the
-   route's `len(text)` check is authoritative — but starlette has already buffered the
-   whole body by then. A production hardening step: cap `Content-Length` at a reverse
-   proxy/ASGI server for chunked clients. Not done here because it needs deployment-
-   specific config, and the 10k-char API limit is the product decision anyway.
+   route's `len(body.text)` check is authoritative — but starlette has already
+   buffered the whole body by then. A production hardening step: cap the body at a
+   reverse proxy/ASGI server for chunked clients. Not done here because it needs
+   deployment-specific config, and the 10k-char API limit is the product decision
+   anyway.
 
 The route re-checks (defence in depth): if middleware ordering ever changes, the limit
-still holds. The non-numeric-header guard matters because starlette *raises* on a
-malformed Content-Length header inside `call_next` — catching it here converts that
-into the same 413 envelope instead of a 500.
+still holds. A malformed (non-numeric) Content-Length header is deliberately *not*
+second-guessed: the guard sets `declared = -1` and lets normal handling deal with it,
+so such requests still leave the standard error path rather than a bespoke one.
 
 ### Error handlers — four, all producing one envelope
 
 | Handler | Catches | Status | Notes |
 |---|---|---|---|
 | `api_error_handler` | `ApiError` raised in route code | its own | the expected-failure path |
-| `validation_exception_handler` | `RequestValidationError` (pydantic at the boundary) | 422 | details sanitised to `{field: msg}` — never includes `input` (the submitted value), so error bodies can't echo user content back |
-| `http_exception_handler` | `StarletteHTTPException` (404, 405…) | its own | unknown path → `not_found` with the *requested* path, not a redirect target |
-| `unhandled_error_handler` | anything unexpected | 500 | **traceback logged server-side; client gets a generic message** — internal paths and stack frames never cross the wire (asserted by `test_500_does_not_leak_internals`) |
+| `validation_exception_handler` | `RequestValidationError` (pydantic at the boundary) | 422 | details is a list of `{field, message, type}` — pydantic's `input` (the submitted value) is dropped, so error bodies can't echo user content back |
+| `http_exception_handler` | `StarletteHTTPException` (404, 405…) | its own | 404 → `not_found`, 405 → `method_not_allowed`, anything else → `http_error`; message is starlette's detail text |
+| `unhandled_error_handler` | anything unexpected | 500 | **traceback logged server-side; client gets a generic message** — internal paths and stack frames never cross the wire (asserted by `test_500_uses_envelope_without_leaking_internals`) |
 
-`logging.basicConfig` runs at import time inside `_configure_logging()` so logs follow
-the configured level from the very first request; `access = False` keeps uvicorn's
-per-request lines off, since `analyze` logs its own line *with the limit*.
+`_configure_logging(settings.log_level)` runs inside the factory, before any request,
+so the configured level and format apply from the very first line logged. Uvicorn's
+own access log stays at its default; the app adds one metadata line per successful
+analysis.
 
 ### What gets logged (and what never does)
 
 ```python
-logger.info("analyze analyses=%s chars=%d ms=%.3f", requested, len(payload.text), processing_ms)
+logger.info("analyze ok chars=%d analyses=%s processing_ms=%.2f", len(body.text), ",".join(requested), elapsed_ms)
 ```
 
 Analysis names, character count, duration — never the text itself. The same for error
@@ -518,24 +555,30 @@ Two files, both runnable with plain `uv run pytest tests -q` (no running server)
   `"3.14"`, apostrophes, unicode words, tie-breaking).
 - `build_analyses` wiring: reading_time honours an injected `reading_wpm`.
 - Registry consistency: `ANALYSIS_DESCRIPTIONS` keys == function map keys.
-- `TestConfigValidation`: `max_input_chars=0` raises (the `gt=0` constraint).
+- `TestConfigValidation`: `max_input_chars=0` and `reading_wpm=-10` both raise
+  `ValidationError` (the `gt=0` constraints).
 
 `tests/test_api.py` — integration, `TestClient` against `create_app`:
 
 - 200 with all analyses; subset selection honoured in request order.
 - Case-insensitivity (`WORD_COUNT`), whitespace tolerance, duplicate collapsing.
-- Missing param → 400; unknown name → 422 with `valid_analyses` in details.
+- Missing or empty param → 422 `validation_error`; unknown name → 422 with
+  `valid_analyses` **and** the `unknown` list in details; malformed JSON body → 422.
 - **Limit enforcement**: app built with `max_input_chars=50` — 51 chars → 413,
-  50 chars → 200, and the error body reports `max_chars: 50` (proves config
-  injection works end to end).
-- **Oversized Content-Length pre-check**: 200k-byte declared body → 413 without
-  running an analysis.
-- **Escaped-unicode regression** (post-review): 50 CJK characters JSON-dumped with
-  `ensure_ascii=True` (≈300 wire bytes) at a 50-char limit → **200, not 413**. This
-  pins the `×12` byte bound against the false-rejection bug.
+  50 chars → 200, and the error body reports `max_input_chars: 50` (proves
+  config injection works end to end).
+- **Oversized Content-Length pre-check**: against the 50-char-limit app (byte bound
+  50×12+4096 = 4,696), a 5,000-byte body → 413 from the middleware — the route never
+  runs.
+- **Escaped-unicode regression** (post-review): 10,000 CJK characters — exactly at
+  the default limit — JSON-dumped with `ensure_ascii=True`, so the wire body exceeds
+  40 KB → **200, not 413**, with `meta.input_chars == 10_000`. This pins the `×12`
+  byte bound against the false-rejection bug.
 - 404 unknown path, 405 wrong method, both in envelope shape.
-- **500 no-leak**: a route registered inside the test that raises `RuntimeError` →
-  response carries only "Internal server error", never the exception message.
+- **500 no-leak**: the test monkeypatches `app.analysis.word_count` to raise
+  `RuntimeError("secret internal detail")` *before* `create_app` (so `build_analyses`
+  binds the broken function) and runs with `raise_server_exceptions=False` → 500
+  envelope, and the string "secret" appears nowhere in the response.
 - Health shape and metadata correctness.
 
 What is *not* covered (and why): browser behaviour (Playwright is the agreed next
