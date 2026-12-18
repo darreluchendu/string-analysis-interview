@@ -25,7 +25,7 @@ uv run pytest                          # 68 API tests
 docker compose up --build              # http://localhost:8000
 ```
 
-Browser tests (need `uv run playwright install chromium` once):
+Browser tests (after `uv run playwright install chromium` once):
 
 ```bash
 uv run pytest -m e2e                   # 4 Playwright tests against the live UI
@@ -56,7 +56,7 @@ curl -s -X POST "http://127.0.0.1:8000/analyze?analyses=word_count,top_words" \
 }
 ```
 
-Every failure returns the same envelope, so clients never parse exceptions:
+Every failure uses the same envelope, so clients never parse exceptions:
 
 ```json
 {"error": {"code": "input_too_large", "message": "...", "details": {}}}
@@ -71,6 +71,12 @@ Every failure returns the same envelope, so clients never parse exceptions:
 | 500 | `internal_error` | unexpected bug — internals stay server-side |
 | other | `http_error` | Starlette statuses not individually mapped |
 
+The size cap is enforced twice: a middleware rejects bodies whose declared
+`Content-Length` exceeds a worst-case-escaped byte bound *before* they are read, and
+the route applies the authoritative character check — which also covers chunked
+requests. Valid input at exactly the limit is never false-rejected, even with
+`\uXXXX` escaping.
+
 ### Other endpoints
 
 - `GET /health` — liveness + the limit and analysis catalogue (the UI bootstraps
@@ -83,37 +89,22 @@ Every failure returns the same envelope, so clients never parse exceptions:
 |---|---|---|
 | `word_count` | int | whitespace-separated tokens |
 | `char_count` | `{total, excluding_whitespace}` | |
-| `sentence_count` | int | punctuation-based approximation: `3.14` is not a sentence end; non-empty text without a terminator counts as 1 |
+| `sentence_count` | int | punctuation heuristic: `3.14` is not a sentence end; unterminated non-empty text counts as 1 |
 | `reading_time` | `{minutes, words, wpm}` | default 220 wpm, configurable |
 | `top_words` | `[{word, count}]` | top 5, case-insensitive, unicode-aware, ties broken by first appearance |
-
-## Input size limit
-
-Enforced in two layers, both `413` in the standard envelope:
-
-1. A middleware rejects requests whose declared `Content-Length` exceeds a
-   worst-case-escaped byte bound **before** the body is read or buffered.
-2. The route applies the authoritative character check to the parsed text — this
-   also covers chunked requests that carry no `Content-Length` header.
-
-The bound is escape-safe: valid input at exactly the limit is never false-rejected,
-even with `\uXXXX` escaping.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `STRINGANALYSIS_PROFILE` | — | `dev`, `prod` or `test`: loads `config/<profile>.env` |
 | `STRINGANALYSIS_MAX_INPUT_CHARS` | `10000` | input cap, in characters |
 | `STRINGANALYSIS_READING_WPM` | `220` | reading-speed assumption |
 | `STRINGANALYSIS_LOG_LEVEL` | `INFO` | logging level |
 | `STRINGANALYSIS_LOG_FORMAT` | `text` | `text` or `json` (one JSON object per line) |
 
-Settings come from environment variables, a local `.env`, or a **config profile**:
-`STRINGANALYSIS_PROFILE=dev|prod|test` loads `config/<profile>.env` — three
-committed examples of running the same code with different configurations.
-Precedence: constructor args > real env vars > profile file > `.env` > defaults;
-an unknown profile or a bad value fails loudly at startup. Logs go to stdout only
-(`docker compose logs -f string-analysis`, or the uvicorn console locally); user
+Precedence: constructor args > real env vars > profile file > `.env` > defaults; an
+unknown profile or bad value fails loudly at startup. Logs go to stdout only; user
 text is never logged.
 
 ## Project structure
@@ -134,6 +125,7 @@ tests/
   test_ui_e2e.py   — Playwright browser tests (marked e2e, opt-in)
 config/
   dev.env, prod.env, test.env — config profiles (STRINGANALYSIS_PROFILE)
+docs/              — decisions log, code walkthrough, interview Q&A
 .github/workflows/ci.yml — lint + tests + browser e2e + docker image smoke
 Dockerfile         — multi-stage, non-root, HEALTHCHECK
 docker-compose.yml
@@ -146,6 +138,5 @@ a 50-character limit — no monkeypatching of internals.
 
 - Chunked requests bypass the Content-Length pre-check; cap them at the edge
   (reverse-proxy body-size limit) if you deploy behind one.
-- No authentication or rate limiting yet — add at the edge (or middleware) before
-  exposing the service publicly.
+- No authentication or rate limiting yet — add at the edge before exposing publicly.
 - `sentence_count` is a punctuation heuristic, by design.

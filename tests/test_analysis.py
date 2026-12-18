@@ -47,7 +47,6 @@ class TestCharCount:
         assert char_count("") == {"total": 0, "excluding_whitespace": 0}
 
     def test_mixed_whitespace_kinds(self):
-        # spaces, tabs and newlines all count as whitespace
         assert char_count("a b\tc\nd") == {"total": 7, "excluding_whitespace": 4}
 
     def test_unicode_characters_count_as_one(self):
@@ -143,8 +142,7 @@ class TestConfigValidation:
 
 class TestBuildAnalyses:
     def test_registry_covers_all_described_analyses(self):
-        # main.py validates query params against ANALYSIS_DESCRIPTIONS keys;
-        # if these drift apart, users get confusing 422s.
+        # main.py validates against ANALYSIS_DESCRIPTIONS keys; drift = confusing 422s.
         assert sorted(build_analyses(Settings()).keys()) == sorted(ANALYSIS_DESCRIPTIONS.keys())
 
     def test_reading_time_uses_configured_wpm(self):

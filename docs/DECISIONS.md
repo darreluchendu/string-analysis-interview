@@ -89,7 +89,8 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 - **Options:** one consistent JSON envelope · framework-default errors
 - **Chose:** envelope everywhere: `{"error": {"code", "message", "details?"}}` with
   stable machine-readable codes (`validation_error`, `input_too_large`, `not_found`,
-  `method_not_allowed`, `internal_error`) and correct HTTP statuses.
+  `method_not_allowed`, `internal_error`, plus an `http_error` fallback) and correct
+  HTTP statuses.
 - **Why:** clients (including the UI) never have to guess or parse exception text;
   every failure path is assertable in tests; 500s log the full traceback server-side
   and return a generic message — internals never leak (there is a test proving it).
@@ -337,9 +338,9 @@ Cross-reference for the walkthrough (section numbers refer to `walkthrough.md`):
 |---|---|---|---|
 | 1 FastAPI | FastAPI/Starlette — routing, ASGI | `app/main.py` factory + routes | §6 |
 | 2 README assumptions | git/GitHub hosting | `README.md` | §0 |
-| 3 Analysis set | pure stdlib (`re`, `statistics`) | `app/analysis.py` registry | §5 |
+| 3 Analysis set | pure stdlib (`re`, `collections.Counter`) | `app/analysis.py` registry | §5 |
 | 4 Size limit | pydantic-settings (`MAX_INPUT_CHARS`) | `app/config.py`, size-guard middleware | §2, §6 |
-| 5 Query style | pydantic `Literal` validation | `app/models.py` `AnalyzeIn` | §3 |
+| 5 Query style | CSV param validated against the analysis registry (422 lists valid names) | `app/main.py` `_parse_requested_analyses` + `ANALYSIS_DESCRIPTIONS` | §5, §6 |
 | 6 Error handling | FastAPI exception-handler table | `app/errors.py`, `_register_error_handlers` | §4, §6 |
 | 7 UI approach | browser DOM/fetch (no framework) | `static/index.html` | §7 |
 | 8 Structure | layered web → domain → config | `app/` package layout | §0 |

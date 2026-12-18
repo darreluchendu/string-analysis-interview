@@ -1,6 +1,5 @@
-"""Application settings: environment variables with the ``STRINGANALYSIS_``
-prefix, optional profile files from ``config/`` (12-factor — only the
-environment changes)."""
+"""Application settings: ``STRINGANALYSIS_*`` environment variables, a local
+``.env``, and optional profile files from ``config/`` (12-factor)."""
 
 import os
 from functools import lru_cache
@@ -45,8 +44,8 @@ class Settings(BaseSettings):
     ):
         """Layer order: init kwargs > real env vars > profile file > .env > defaults.
 
-        ``STRINGANALYSIS_PROFILE`` (dev/prod/test) selects ``config/<profile>.env``;
-        an unknown name or a missing file fails loudly at startup, like any bad value.
+        ``STRINGANALYSIS_PROFILE`` selects ``config/<profile>.env``; an unknown or
+        missing profile fails loudly at startup, like any bad value.
         """
         sources = [init_settings, env_settings]
         profile = os.environ.get("STRINGANALYSIS_PROFILE", "").strip().lower()

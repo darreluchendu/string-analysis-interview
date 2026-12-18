@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
 
-########## Build stage: deps into a virtualenv (own cached layer) ##########
 FROM python:3.13-slim AS build
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy
@@ -11,7 +10,6 @@ RUN uv sync --frozen --no-install-project   # dependency layer (cached)
 COPY . .
 RUN uv sync --frozen --no-dev --no-editable # install app + deps (non-editable)
 
-########## Runtime stage: small image, non-root, healthcheck ##########
 FROM python:3.13-slim AS runtime
 WORKDIR /app
 ENV PATH="/opt/venv/bin:$PATH" \
@@ -21,7 +19,6 @@ COPY --from=build /opt/venv /opt/venv
 COPY app ./app
 COPY static ./static
 COPY config ./config
-# Run as an unprivileged user — a container escape should not be root.
 RUN useradd --create-home --uid 10001 appuser
 USER appuser
 EXPOSE 8000

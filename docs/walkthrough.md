@@ -129,8 +129,8 @@ rules and either produces a clean typed object or raises a precise error.
 pydantic-settings is its configuration sibling: same idea, but reads from environment
 variables instead of JSON.
 
-**Where it shows up:** `app/models.py` (every request/response shape — `AnalyzeIn`,
-`Analysis`, `AnalysisResponse`, `ErrorEnvelope`), `app/config.py` (`Settings`).
+**Where it shows up:** `app/models.py` (every request/response shape — `AnalyzeRequest`,
+`AnalyzeResponse`, `ErrorResponse`), `app/config.py` (`Settings`).
 
 **Why it's needed / if removed:** FastAPI *uses* pydantic underneath — if removed,
 FastAPI loses its input validation, its OpenAPI schema (the `/docs` page is literally
@@ -307,14 +307,23 @@ why the Playwright tests have something to drive.
 Full file:
 
 ```python
-"""Application settings: environment variables with the ``STRINGANALYSIS_``
-prefix and sensible defaults (12-factor — only the environment changes)."""
+"""Application settings: ``STRINGANALYSIS_*`` environment variables, a local
+``.env``, and optional profile files from ``config/`` (12-factor)."""
 
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    SettingsConfigDict,
+)
+
+PROFILES = ("dev", "prod", "test")
+_PROFILE_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
 class Settings(BaseSettings):
@@ -332,6 +341,34 @@ class Settings(BaseSettings):
     reading_wpm: int = Field(220, gt=0)
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ):
+        """Layer order: init kwargs > real env vars > profile file > .env > defaults.
+
+        ``STRINGANALYSIS_PROFILE`` selects ``config/<profile>.env``; an unknown or
+        missing profile fails loudly at startup, like any bad value.
+        """
+        sources = [init_settings, env_settings]
+        profile = os.environ.get("STRINGANALYSIS_PROFILE", "").strip().lower()
+        if profile:
+            if profile not in PROFILES:
+                raise ValueError(
+                    f"STRINGANALYSIS_PROFILE must be one of {', '.join(PROFILES)}, got {profile!r}"
+                )
+            path = _PROFILE_DIR / f"{profile}.env"
+            if not path.is_file():
+                raise ValueError(f"missing profile file: {path}")
+            sources.append(DotEnvSettingsSource(settings_cls, env_file=path))
+        sources.extend([dotenv_settings, file_secret_settings])
+        return tuple(sources)
 
     @property
     def max_input_bytes(self) -> int:
@@ -373,7 +410,7 @@ What to say about it:
 At construction, `Settings()` reads every `STRINGANALYSIS_*` variable out of
 `os.environ` — pydantic-settings maps `env_prefix = "STRINGANALYSIS_"` plus each
 field name to a variable name (`MAX_INPUT_CHARS` → `STRINGANALYSIS_MAX_INPUT_CHARS`).
-The `Field` constraints (`gt=0`, `ge=1`, the `Literal`-style choices) are enforced at
+The `Field` constraints (`gt=0`) and the `Literal` choices are enforced at
 that moment: a bad value raises `ValidationError` *before a single route can serve
 traffic* — that's why the tests assert on startup failure rather than request-time
 behaviour. `get_settings()` wraps the whole thing in `@lru_cache`, so the environment
@@ -449,15 +486,16 @@ mainly so `/docs` *shows* the error shape, not just describes it in prose.
 
 ### How the tools show up in this file: pydantic, mechanically
 
-Each class is a set of *annotations* (`text: str`, `analyses: list[Literal[...]]`)
-that pydantic turns into runtime rules at call time. Incoming: `AnalyzeIn.model_validate(body)`
-walks the raw parsed JSON dict against those rules — missing key, wrong type, or an
-analysis name outside the whitelist each produce a field-precise `ValidationError`,
-which FastAPI converts into the 422 envelope. Outgoing: `Analysis` and
-`AnalysisResponse` shape the response JSON and pin its types and key order. The same
-annotations also generate the OpenAPI schema, so `/docs` is *built from these
-classes* — the documentation cannot drift from the code. **The tool's job in one
-line:** one declaration that validates input, shapes output, and documents the API.
+Each class is a set of *annotations* (`text: str`, `processing_ms: float`) that
+pydantic turns into runtime rules at call time. Incoming: FastAPI validates the body
+against `AnalyzeRequest` — a missing or wrong-typed `text` produces a field-precise
+`ValidationError`, which the app's handler turns into the 422 envelope (the `analyses`
+query parameter is checked separately against the registry). Outgoing:
+`AnalyzeResponse` and `ResponseMeta` shape the response JSON and pin its types and
+key order. The same annotations also generate the OpenAPI schema, so `/docs` is
+*built from these classes* — the documentation cannot drift from the code. **The tool's
+job in one line:** one declaration that validates input, shapes output, and documents
+the API.
 
 ## 4. `app/errors.py` — one shape for every failure
 
@@ -474,13 +512,12 @@ class ErrorCode:
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     INTERNAL_ERROR = "internal_error"
-    # Fallback for Starlette statuses not individually mapped (e.g. 400 from
-    # malformed chunked encoding).
+    # Fallback for Starlette statuses not individually mapped (e.g. 400).
     HTTP_ERROR = "http_error"
 
 
 class ApiError(Exception):
-    """Raised inside route code for expected, client-facing failures."""
+    """Expected, client-facing failure, rendered by the handler in app/main.py."""
 
     def __init__(self, status_code, code, message, details=None): ...
 
@@ -523,6 +560,11 @@ stack trace or an inconsistent error shape.
 Every analysis is a side-effect-free function of the text. Full file:
 
 ```python
+"""Pure string-analysis functions: text in, JSON-serialisable result out.
+
+Side-effect free and web-layer free, so they unit-test in isolation. Adding an
+analysis = one function here + one ``ANALYSIS_DESCRIPTIONS`` entry."""
+
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -1000,7 +1042,6 @@ the live DOM, so they catch JS breakage that API tests structurally cannot see.
 ```dockerfile
 # syntax=docker/dockerfile:1
 
-########## Build stage: deps into a virtualenv (own cached layer) ##########
 FROM python:3.13-slim AS build
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy
@@ -1011,7 +1052,6 @@ RUN uv sync --frozen --no-install-project   # dependency layer (cached)
 COPY . .
 RUN uv sync --frozen --no-dev --no-editable # install app + deps (non-editable)
 
-########## Runtime stage: small image, non-root, healthcheck ##########
 FROM python:3.13-slim AS runtime
 WORKDIR /app
 ENV PATH="/opt/venv/bin:$PATH" \
@@ -1020,7 +1060,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
 COPY --from=build /opt/venv /opt/venv
 COPY app ./app
 COPY static ./static
-# Run as an unprivileged user — a container escape should not be root.
+COPY config ./config
 RUN useradd --create-home --uid 10001 appuser
 USER appuser
 EXPOSE 8000

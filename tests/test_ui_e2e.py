@@ -78,7 +78,6 @@ def test_ui_bootstraps_from_health(ui_server, page):
     assert boxes.count() == 5
     assert page.locator("#status-line").inner_text().startswith("API ")
     assert f"limit {LIMIT} chars" in page.locator("#status-line").inner_text()
-    # word_count pre-checked, top_words not
     assert page.locator("#analyses input[value=word_count]").is_checked()
     assert not page.locator("#analyses input[value=top_words]").is_checked()
 
@@ -94,7 +93,6 @@ def test_happy_path_renders_results(ui_server, page):
     labels = [rows.nth(i).locator("th").inner_text() for i in range(rows.count())]
     assert "word count" in labels
     assert "top words" in labels
-    # meta row echoes the server-side character count
     assert f"{len(text)} chars analysed" in page.locator("#results-card").inner_text()
 
 
@@ -102,7 +100,6 @@ def test_xss_input_is_rendered_as_text(ui_server, page):
     _goto_loaded(page, ui_server)
     fired = []
     page.on("dialog", lambda d: fired.append(d.message))
-    # under the 50-char limit so the button stays enabled
     payload = "<img src=x onerror=window.__pwned=1>"
     _fill_and_submit(page, payload)
     page.wait_for_selector("#results-card:not([hidden])")

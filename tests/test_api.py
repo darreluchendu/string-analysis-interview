@@ -119,9 +119,7 @@ class TestSizeLimit:
         assert res.status_code == 200
 
     def test_oversized_body_rejected_before_routing(self, small_client):
-        # max_input_bytes for a 50-char limit is 50*12+4096 = 4696.
-        # A body above that must be rejected by the content-length guard,
-        # i.e. without the route ever running.
+        # 50 chars -> bound 50*12+4096=4696; the guard must reject before the route runs.
         huge = "y" * 5000
         res = post_analyze(small_client, huge)
         assert res.status_code == 413
@@ -210,9 +208,8 @@ class TestHealth:
 
 class TestUnhandledErrors:
     def test_500_uses_envelope_without_leaking_internals(self, monkeypatch):
-        # Make one analysis explode to prove the generic handler keeps
-        # details server-side. Patched before create_app so build_analyses
-        # binds the broken function.
+        # Patched before create_app so build_analyses binds the broken function;
+        # proves the generic handler keeps internals server-side.
         def boom(text):
             raise RuntimeError("secret internal detail")
 

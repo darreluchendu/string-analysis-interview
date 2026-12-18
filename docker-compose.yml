@@ -4,6 +4,6 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # config profile: dev | prod | test (values in config/<profile>.env)
+      # dev | prod | test — values in config/*.env
       STRINGANALYSIS_PROFILE: "prod"
     restart: unless-stopped

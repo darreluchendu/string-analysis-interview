@@ -19,7 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.2",
-    "httpx2>=2.18",
+    "httpx2>=2.18",  # starlette 1.x TestClient imports httpx2 (falls back to httpx)
     "ruff>=0.6",
     "playwright>=1.48",
     "pytest-playwright>=0.5",
