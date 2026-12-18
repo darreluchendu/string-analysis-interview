@@ -18,7 +18,7 @@ The brief left the audience open, so:
 ```bash
 uv sync
 uv run uvicorn app.main:app --reload   # UI: http://127.0.0.1:8000 · API docs: /docs
-uv run pytest                          # 63 API tests
+uv run pytest                          # 61 API tests
 ```
 
 ```bash
@@ -75,8 +75,6 @@ Every failure returns the same envelope, so clients never parse exceptions:
 
 - `GET /health` — liveness + the limit and analysis catalogue (the UI bootstraps
   from this; it hardcodes neither).
-- `GET /metrics` — operational metrics in Prometheus text format: per-route request
-  counts and a latency histogram. Not public API.
 - `GET /` — the web UI. `GET /docs` — OpenAPI.
 
 ## Analysis catalogue
@@ -113,15 +111,27 @@ even with `\uXXXX` escaping.
 Any `STRINGANALYSIS_*` setting can be set via environment or a local `.env`; bad
 values fail loudly at startup.
 
+## Logs
+
+Logs go to **stdout/stderr only** (the 12-factor convention — no log files to manage;
+whatever runs the container captures them):
+
+- **Local dev**: the uvicorn console where you ran `uv run uvicorn ...`.
+- **Docker**: `docker compose logs -f string-analysis` (or your orchestrator's log view).
+- **Machine-readable**: set `STRINGANALYSIS_LOG_FORMAT=json` for one JSON object per
+  line, ready for a log shipper.
+
+Each accepted request logs one INFO line (char count, analyses, processing time,
+request id); each rejection logs one WARNING. User text is never logged.
+
 ## Project structure
 
 ```
 app/
-  main.py        — app factory, routes, size guard, metrics, error handlers
+  main.py        — app factory, routes, size guard, error handlers
   analysis.py    — pure analysis functions + registry (no web dependencies)
   config.py      — env-var settings (pydantic-settings)
   errors.py      — error envelope + ApiError exception
-  metrics.py     — in-process request counter + latency histogram (/metrics)
   models.py      — pydantic schemas (the public JSON contract)
 static/
   index.html     — single-page UI (vanilla JS, no build step)
@@ -141,8 +151,6 @@ a 50-character limit — no monkeypatching of internals.
 
 - Chunked requests bypass the Content-Length pre-check; cap them at the edge
   (reverse-proxy body-size limit) if you deploy behind one.
-- Metrics are in-process and reset on restart — fine for a single replica; scrape
-  per instance or export elsewhere when scaling out.
 - No authentication or rate limiting yet — add at the edge (or middleware) before
   exposing the service publicly.
 - `sentence_count` is a punctuation heuristic, by design.

@@ -226,26 +226,6 @@ class TestUnhandledErrors:
         assert "secret" not in res.text
 
 
-class TestMetrics:
-    def test_endpoint_exposes_counters_and_histogram(self, client):
-        client.get("/health")
-        post_analyze(client, "hello world")
-        res = client.get("/metrics")
-        assert res.status_code == 200
-        assert res.headers["content-type"].startswith("text/plain")
-        body = res.text
-        assert "# TYPE sa_http_requests_total counter" in body
-        assert 'sa_http_requests_total{method="GET",route="/health",status="200"}' in body
-        assert 'sa_http_requests_total{method="POST",route="/analyze",status="200"}' in body
-        assert 'sa_http_request_duration_ms_count{route="/analyze"}' in body
-        assert 'sa_http_request_duration_ms_bucket{route="/analyze",le="+Inf"}' in body
-
-    def test_unknown_paths_are_grouped(self, client):
-        # labels must not carry raw paths (they could hold user data)
-        client.get("/definitely-not-a-route")
-        assert 'route="other"' in client.get("/metrics").text
-
-
 class TestLogFormat:
     def test_json_formatter_emits_one_json_object(self):
         record = logging.LogRecord(

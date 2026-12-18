@@ -1,4 +1,4 @@
-"""String Analysis API — app factory, routes, size guard, metrics, error handlers.
+"""String Analysis API — app factory, routes, size guard, error handlers.
 
 Run locally: ``uvicorn app.main:app --reload``; in prod see the Dockerfile.
 """
@@ -9,7 +9,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -17,7 +17,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.analysis import ANALYSIS_DESCRIPTIONS, build_analyses
 from app.config import Settings, get_settings
 from app.errors import ApiError, ErrorCode, error_response
-from app.metrics import MetricsCollector
 from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
@@ -52,9 +51,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     _register_error_handlers(app)
     _register_size_guard(app, settings)
-    metrics = MetricsCollector()
-    # registered last → outermost, so the size guard's 413s are counted too
-    _register_metrics(app, metrics)
 
     @app.post(
         "/analyze",
@@ -123,14 +119,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             analyses=available,
         )
 
-    @app.get("/metrics", include_in_schema=False)
-    def get_metrics() -> Response:
-        """Operational metrics in Prometheus text format (not public API)."""
-        return Response(
-            content=metrics.render(),
-            media_type="text/plain; version=0.0.4; charset=utf-8",
-        )
-
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
@@ -184,21 +172,6 @@ def _register_size_guard(app: FastAPI, settings: Settings) -> None:
                     details={"max_input_chars": max_chars},
                 )
         return await call_next(request)
-
-
-def _register_metrics(app: FastAPI, metrics: MetricsCollector) -> None:
-    """Record every request's method/route/status and duration for /metrics.
-
-    Labels carry no user data — paths are normalised in app/metrics.py.
-    """
-
-    @app.middleware("http")
-    async def record_metrics(request: Request, call_next):
-        started = time.perf_counter()
-        response = await call_next(request)
-        elapsed_ms = (time.perf_counter() - started) * 1000
-        metrics.observe(request.method, request.url.path, response.status_code, elapsed_ms)
-        return response
 
 
 def _register_error_handlers(app: FastAPI) -> None:
