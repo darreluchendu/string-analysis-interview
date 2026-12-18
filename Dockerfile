@@ -20,6 +20,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
 COPY --from=build /opt/venv /opt/venv
 COPY app ./app
 COPY static ./static
+COPY config ./config
 # Run as an unprivileged user — a container escape should not be root.
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

@@ -4,6 +4,6 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # any STRINGANALYSIS_* setting can be overridden here without rebuilding
-      STRINGANALYSIS_LOG_LEVEL: "INFO"
+      # config profile: dev | prod | test (values in config/<profile>.env)
+      STRINGANALYSIS_PROFILE: "prod"
     restart: unless-stopped

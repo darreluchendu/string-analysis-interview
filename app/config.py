@@ -1,11 +1,21 @@
 """Application settings: environment variables with the ``STRINGANALYSIS_``
-prefix and sensible defaults (12-factor — only the environment changes)."""
+prefix, optional profile files from ``config/`` (12-factor — only the
+environment changes)."""
 
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    SettingsConfigDict,
+)
+
+PROFILES = ("dev", "prod", "test")
+_PROFILE_DIR = Path(__file__).resolve().parent.parent / "config"
 
 
 class Settings(BaseSettings):
@@ -23,6 +33,34 @@ class Settings(BaseSettings):
     reading_wpm: int = Field(220, gt=0)
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls,
+        init_settings,
+        env_settings,
+        dotenv_settings,
+        file_secret_settings,
+    ):
+        """Layer order: init kwargs > real env vars > profile file > .env > defaults.
+
+        ``STRINGANALYSIS_PROFILE`` (dev/prod/test) selects ``config/<profile>.env``;
+        an unknown name or a missing file fails loudly at startup, like any bad value.
+        """
+        sources = [init_settings, env_settings]
+        profile = os.environ.get("STRINGANALYSIS_PROFILE", "").strip().lower()
+        if profile:
+            if profile not in PROFILES:
+                raise ValueError(
+                    f"STRINGANALYSIS_PROFILE must be one of {', '.join(PROFILES)}, got {profile!r}"
+                )
+            path = _PROFILE_DIR / f"{profile}.env"
+            if not path.is_file():
+                raise ValueError(f"missing profile file: {path}")
+            sources.append(DotEnvSettingsSource(settings_cls, env_file=path))
+        sources.extend([dotenv_settings, file_secret_settings])
+        return tuple(sources)
 
     @property
     def max_input_bytes(self) -> int:

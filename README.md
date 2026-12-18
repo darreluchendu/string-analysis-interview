@@ -18,7 +18,7 @@ The brief left the audience open, so:
 ```bash
 uv sync
 uv run uvicorn app.main:app --reload   # UI: http://127.0.0.1:8000 · API docs: /docs
-uv run pytest                          # 61 API tests
+uv run pytest                          # 68 API tests
 ```
 
 ```bash
@@ -108,21 +108,13 @@ even with `\uXXXX` escaping.
 | `STRINGANALYSIS_LOG_LEVEL` | `INFO` | logging level |
 | `STRINGANALYSIS_LOG_FORMAT` | `text` | `text` or `json` (one JSON object per line) |
 
-Any `STRINGANALYSIS_*` setting can be set via environment or a local `.env`; bad
-values fail loudly at startup.
-
-## Logs
-
-Logs go to **stdout/stderr only** (the 12-factor convention — no log files to manage;
-whatever runs the container captures them):
-
-- **Local dev**: the uvicorn console where you ran `uv run uvicorn ...`.
-- **Docker**: `docker compose logs -f string-analysis` (or your orchestrator's log view).
-- **Machine-readable**: set `STRINGANALYSIS_LOG_FORMAT=json` for one JSON object per
-  line, ready for a log shipper.
-
-Each accepted request logs one INFO line (char count, analyses, processing time,
-request id); each rejection logs one WARNING. User text is never logged.
+Settings come from environment variables, a local `.env`, or a **config profile**:
+`STRINGANALYSIS_PROFILE=dev|prod|test` loads `config/<profile>.env` — three
+committed examples of running the same code with different configurations.
+Precedence: constructor args > real env vars > profile file > `.env` > defaults;
+an unknown profile or a bad value fails loudly at startup. Logs go to stdout only
+(`docker compose logs -f string-analysis`, or the uvicorn console locally); user
+text is never logged.
 
 ## Project structure
 
@@ -138,7 +130,10 @@ static/
 tests/
   test_analysis.py — unit tests per function (empty, unicode, punctuation)
   test_api.py      — integration tests via TestClient (validation, limits, envelope)
+  test_config.py   — profile loading, precedence, loud failure
   test_ui_e2e.py   — Playwright browser tests (marked e2e, opt-in)
+config/
+  dev.env, prod.env, test.env — config profiles (STRINGANALYSIS_PROFILE)
 .github/workflows/ci.yml — lint + tests + browser e2e + docker image smoke
 Dockerfile         — multi-stage, non-root, HEALTHCHECK
 docker-compose.yml
