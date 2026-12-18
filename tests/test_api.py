@@ -1,17 +1,15 @@
-"""Integration tests for the HTTP API (app/main.py).
-
-Everything goes through the real ASGI app via TestClient: routing, validation,
-the size limit, and the error envelope. Apps are built with explicit Settings
-so the size limit can be tested without shipping 10KB bodies everywhere.
-"""
+"""Integration tests for the HTTP API (routing, validation, size limit, errors)."""
 
 import json
+import logging
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.config import Settings
-from app.main import create_app
+from app.main import JsonLogFormatter, create_app
 
 
 @pytest.fixture
@@ -226,3 +224,55 @@ class TestUnhandledErrors:
         error = res.json()["error"]
         assert error["code"] == "internal_error"
         assert "secret" not in res.text
+
+
+class TestMetrics:
+    def test_endpoint_exposes_counters_and_histogram(self, client):
+        client.get("/health")
+        post_analyze(client, "hello world")
+        res = client.get("/metrics")
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/plain")
+        body = res.text
+        assert "# TYPE sa_http_requests_total counter" in body
+        assert 'sa_http_requests_total{method="GET",route="/health",status="200"}' in body
+        assert 'sa_http_requests_total{method="POST",route="/analyze",status="200"}' in body
+        assert 'sa_http_request_duration_ms_count{route="/analyze"}' in body
+        assert 'sa_http_request_duration_ms_bucket{route="/analyze",le="+Inf"}' in body
+
+    def test_unknown_paths_are_grouped(self, client):
+        # labels must not carry raw paths (they could hold user data)
+        client.get("/definitely-not-a-route")
+        assert 'route="other"' in client.get("/metrics").text
+
+
+class TestLogFormat:
+    def test_json_formatter_emits_one_json_object(self):
+        record = logging.LogRecord(
+            name="string_analysis",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="analyze ok chars=%d",
+            args=(7,),
+            exc_info=None,
+        )
+        entry = json.loads(JsonLogFormatter().format(record))
+        assert entry["level"] == "INFO"
+        assert entry["logger"] == "string_analysis"
+        assert entry["message"] == "analyze ok chars=7"
+        assert "timestamp" in entry
+
+    def test_json_formatter_includes_exception(self):
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            exc_info = sys.exc_info()
+        record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed", None, exc_info)
+        entry = json.loads(JsonLogFormatter().format(record))
+        assert "ValueError: boom" in entry["exception"]
+
+    def test_log_format_setting_is_validated(self):
+        assert Settings(log_format="json").log_format == "json"
+        with pytest.raises(ValidationError):
+            Settings(log_format="yaml")

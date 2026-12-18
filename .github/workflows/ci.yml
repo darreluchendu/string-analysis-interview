@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest -m e2e -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t string-analysis:ci .
+      - name: smoke-test the image
+        run: |
+          docker run -d --rm -p 8000:8000 --name sa-smoke string-analysis:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && break || sleep 2
+          done
+          curl -fsS -X POST "http://127.0.0.1:8000/analyze?analyses=word_count" \
+            -H "Content-Type: application/json" -d '{"text":"hello world"}' -o /tmp/out.json
+          python3 -c "import json,sys; d=json.load(open('/tmp/out.json')); sys.exit(0 if d['results']['word_count']==2 else 1)"
+          docker stop sa-smoke

@@ -1,9 +1,5 @@
-"""Public JSON contract — the pydantic schemas for request and response bodies.
-
-Kept separate from the web layer so the contract is readable in one place and
-``app/main.py`` stays focused on wiring, routing and error handling. These
-schemas also drive the OpenAPI docs at ``/docs``.
-"""
+"""Public JSON contract (request/response schemas); also drives the OpenAPI
+docs at ``/docs``. Kept out of the web layer so the contract reads in one place."""
 
 from typing import Any
 

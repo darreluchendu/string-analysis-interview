@@ -6,8 +6,6 @@ __pycache__/
 .ruff_cache/
 .env
 tests/
-docs/
-DECISIONS.md
 docker-compose.yml
 Dockerfile
 .dockerignore

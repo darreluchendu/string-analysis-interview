@@ -1,14 +1,8 @@
-"""Consistent JSON error envelope.
+"""The single error envelope every API failure uses::
 
-Every failure — validation, oversize input, routing, or an unexpected bug —
-leaves the API in exactly one shape, so clients (including the web UI) never
-have to guess::
+    {"error": {"code": "...", "message": "...", "details": {...}}}
 
-    {"error": {"code": "input_too_large", "message": "...", "details": {...}}}
-
-``details`` is optional and carries machine-readable extras (for example the
-list of valid analyses when an unknown one was requested).
-"""
+``details`` is optional machine-readable extras (e.g. the valid analyses list)."""
 
 from typing import Any
 
@@ -29,11 +23,8 @@ class ErrorCode:
 
 
 class ApiError(Exception):
-    """Raised inside route code for expected, client-facing failures.
-
-    A single exception handler in app/main.py turns this into the envelope
-    above with the given status code.
-    """
+    """Expected, client-facing failure; one handler in app/main.py turns it
+    into the envelope above."""
 
     def __init__(
         self,

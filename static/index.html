@@ -47,7 +47,7 @@
 
     <fieldset id="analyses">
       <legend>Analyses</legend>
-      <!-- checkboxes injected from GET /health so the UI never hardcodes the list -->
+      <!-- populated from GET /health — never hardcoded -->
     </fieldset>
 
     <button type="submit" id="analyze" disabled>Analyse</button>
@@ -74,12 +74,10 @@ const textEl = $("text"), counterEl = $("counter"), bannerEl = $("banner"),
       analysesEl = $("analyses"), submitBtn = $("analyze"), copyBtn = $("copy"),
       resultsCard = $("results-card"), resultsBody = document.querySelector("#results tbody"),
       statusLine = $("status-line");
-let maxChars = 10000;          // replaced from /health at load
-let lastResponse = null;       // kept for "Copy JSON"
+let maxChars = 10000;
+let lastResponse = null;
 
-// --- bootstrapping: ask the API for its limits + available analyses ---------
-// Single source of truth: if an analysis is added server-side, it appears here
-// without touching this file.
+// bootstrap: limits + catalogue come from GET /health (single source of truth)
 async function loadMeta() {
   try {
     const res = await fetch("/health");
@@ -93,7 +91,7 @@ async function loadMeta() {
       input.type = "checkbox";
       input.name = "analysis";
       input.value = name;
-      if (name === "word_count") input.checked = true;   // sensible default
+      if (name === "word_count") input.checked = true;
       label.append(input, document.createTextNode(" " + name.replace(/_/g, " ")));
       analysesEl.append(label);
     }
@@ -121,18 +119,16 @@ function showError(message) {
 }
 function clearError() { bannerEl.className = "banner"; bannerEl.textContent = ""; }
 
-// --- rendering ---------------------------------------------------------------
 function renderValue(value) {
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
     if (value.length === 0) return "—";
-    // top_words shape: [{word, count}, …]
     if (value.every((v) => v && typeof v === "object" && "word" in v && "count" in v)) {
       const frag = document.createDocumentFragment();
       for (const item of value) {
         const chip = document.createElement("span");
         chip.className = "chip";
-        chip.innerHTML = "";                       // never trust text with HTML
+        chip.innerHTML = ""; // rebuild via text nodes only — never parse user text as HTML
         chip.append(document.createTextNode(item.word + " "));
         const b = document.createElement("b");
         b.textContent = "×" + item.count;
@@ -171,7 +167,6 @@ function renderResults(data) {
   resultsCard.hidden = false;
 }
 
-// --- submit ------------------------------------------------------------------
 $("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();

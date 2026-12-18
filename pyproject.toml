@@ -21,17 +21,19 @@ dev = [
     "pytest>=8.2",
     "httpx2>=2.18",
     "ruff>=0.6",
+    "playwright>=1.48",
+    "pytest-playwright>=0.5",
 ]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# docs/walkthrough.md embeds illustrative excerpts with `...` placeholders;
-# ruff format would reflow them into invalid Python. Formatting stays off for it.
-extend-exclude = ["docs/walkthrough.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# browser tests: `pytest -m e2e` (needs `playwright install chromium`); default runs skip them
+markers = ["e2e: Playwright browser tests (excluded by default)"]
+addopts = ["-m", "not e2e"]
