@@ -1,0 +1,1292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Walkthrough — String Analysis API</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0;
+  --surface: #f6f8fa; --accent: #0969da; --code-bg: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.65 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif;
+}
+.topbar {
+  position: sticky; top: 0; z-index: 10; display: flex; gap: 1rem; align-items: baseline;
+  padding: 0.7rem 1.2rem; background: var(--surface); border-bottom: 1px solid var(--border);
+  font-size: 0.95rem;
+}
+.topbar .brand { font-weight: 700; }
+.topbar a { color: var(--accent); text-decoration: none; }
+.topbar a:hover { text-decoration: underline; }
+.topbar a[aria-current="page"] { font-weight: 700; color: var(--fg); }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 2rem 0 0.75rem; font-weight: 650; }
+h1 { font-size: 2rem; margin-top: 0.5rem; }
+h2 { font-size: 1.45rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+h3 { font-size: 1.15rem; }
+a { color: var(--accent); }
+p, li { max-width: 100%; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.875em;
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+pre { background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 8px;
+      padding: 0.9rem 1rem; overflow-x: auto; line-height: 1.5; }
+pre code { background: transparent; border: 0; padding: 0; font-size: 0.85rem; }
+.highlight pre { margin: 0; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95rem; }
+th, td { border: 1px solid var(--border); padding: 0.45rem 0.7rem; text-align: left;
+         vertical-align: top; }
+th { background: var(--surface); }
+tr:nth-child(even) td { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+blockquote {
+  margin: 1rem 0; padding: 0.2rem 1rem; color: var(--muted);
+  border-left: 4px solid var(--border);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d;
+    --surface: #151b23; --accent: #75b8ff; --code-bg: #151b23;
+  }
+}
+pre { line-height: 125%; }
+td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #6e7681 }
+.highlight { background: #0d1117; color: #E6EDF3 }
+.highlight .c { color: #8B949E; font-style: italic } /* Comment */
+.highlight .err { color: #F85149 } /* Error */
+.highlight .esc { color: #E6EDF3 } /* Escape */
+.highlight .g { color: #E6EDF3 } /* Generic */
+.highlight .k { color: #FF7B72 } /* Keyword */
+.highlight .l { color: #A5D6FF } /* Literal */
+.highlight .n { color: #E6EDF3 } /* Name */
+.highlight .o { color: #FF7B72; font-weight: bold } /* Operator */
+.highlight .x { color: #E6EDF3 } /* Other */
+.highlight .p { color: #E6EDF3 } /* Punctuation */
+.highlight .ch { color: #8B949E; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #8B949E; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Preproc */
+.highlight .cpf { color: #8B949E; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #8B949E; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #FFA198; background-color: #490202 } /* Generic.Deleted */
+.highlight .ge { color: #E6EDF3; font-style: italic } /* Generic.Emph */
+.highlight .ges { color: #E6EDF3; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #FFA198 } /* Generic.Error */
+.highlight .gh { color: #79C0FF; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #56D364; background-color: #0F5323 } /* Generic.Inserted */
+.highlight .go { color: #8B949E } /* Generic.Output */
+.highlight .gp { color: #8B949E } /* Generic.Prompt */
+.highlight .gs { color: #E6EDF3; font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #79C0FF } /* Generic.Subheading */
+.highlight .gt { color: #FF7B72 } /* Generic.Traceback */
+.highlight .g-Underline { color: #E6EDF3; text-decoration: underline } /* Generic.Underline */
+.highlight .kc { color: #79C0FF } /* Keyword.Constant */
+.highlight .kd { color: #FF7B72 } /* Keyword.Declaration */
+.highlight .kn { color: #FF7B72 } /* Keyword.Namespace */
+.highlight .kp { color: #79C0FF } /* Keyword.Pseudo */
+.highlight .kr { color: #FF7B72 } /* Keyword.Reserved */
+.highlight .kt { color: #FF7B72 } /* Keyword.Type */
+.highlight .ld { color: #79C0FF } /* Literal.Date */
+.highlight .m { color: #A5D6FF } /* Literal.Number */
+.highlight .s { color: #A5D6FF } /* Literal.String */
+.highlight .na { color: #E6EDF3 } /* Name.Attribute */
+.highlight .nb { color: #E6EDF3 } /* Name.Builtin */
+.highlight .nc { color: #F0883E; font-weight: bold } /* Name.Class */
+.highlight .no { color: #79C0FF; font-weight: bold } /* Name.Constant */
+.highlight .nd { color: #D2A8FF; font-weight: bold } /* Name.Decorator */
+.highlight .ni { color: #FFA657 } /* Name.Entity */
+.highlight .ne { color: #F0883E; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #D2A8FF; font-weight: bold } /* Name.Function */
+.highlight .nl { color: #79C0FF; font-weight: bold } /* Name.Label */
+.highlight .nn { color: #FF7B72 } /* Name.Namespace */
+.highlight .nx { color: #E6EDF3 } /* Name.Other */
+.highlight .py { color: #79C0FF } /* Name.Property */
+.highlight .nt { color: #7EE787 } /* Name.Tag */
+.highlight .nv { color: #79C0FF } /* Name.Variable */
+.highlight .ow { color: #FF7B72; font-weight: bold } /* Operator.Word */
+.highlight .pm { color: #E6EDF3 } /* Punctuation.Marker */
+.highlight .w { color: #6E7681 } /* Text.Whitespace */
+.highlight .mb { color: #A5D6FF } /* Literal.Number.Bin */
+.highlight .mf { color: #A5D6FF } /* Literal.Number.Float */
+.highlight .mh { color: #A5D6FF } /* Literal.Number.Hex */
+.highlight .mi { color: #A5D6FF } /* Literal.Number.Integer */
+.highlight .mo { color: #A5D6FF } /* Literal.Number.Oct */
+.highlight .sa { color: #79C0FF } /* Literal.String.Affix */
+.highlight .sb { color: #A5D6FF } /* Literal.String.Backtick */
+.highlight .sc { color: #A5D6FF } /* Literal.String.Char */
+.highlight .dl { color: #79C0FF } /* Literal.String.Delimiter */
+.highlight .sd { color: #A5D6FF } /* Literal.String.Doc */
+.highlight .s2 { color: #A5D6FF } /* Literal.String.Double */
+.highlight .se { color: #79C0FF } /* Literal.String.Escape */
+.highlight .sh { color: #79C0FF } /* Literal.String.Heredoc */
+.highlight .si { color: #A5D6FF } /* Literal.String.Interpol */
+.highlight .sx { color: #A5D6FF } /* Literal.String.Other */
+.highlight .sr { color: #79C0FF } /* Literal.String.Regex */
+.highlight .s1 { color: #A5D6FF } /* Literal.String.Single */
+.highlight .ss { color: #A5D6FF } /* Literal.String.Symbol */
+.highlight .bp { color: #E6EDF3 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #D2A8FF; font-weight: bold } /* Name.Function.Magic */
+.highlight .vc { color: #79C0FF } /* Name.Variable.Class */
+.highlight .vg { color: #79C0FF } /* Name.Variable.Global */
+.highlight .vi { color: #79C0FF } /* Name.Variable.Instance */
+.highlight .vm { color: #79C0FF } /* Name.Variable.Magic */
+.highlight .il { color: #A5D6FF } /* Literal.Number.Integer.Long */</style>
+</head>
+<body>
+<nav class="topbar"><span class="brand">String Analysis API</span><a href="decisions.html">Decision Log</a> · <a href="walkthrough.html" aria-current="page">Code Walkthrough</a> · <a href="interview_qa.html">Interview Q&A</a></nav>
+<main>
+<h1 id="string-analysis-api-code-walkthrough">String Analysis API — Code Walkthrough</h1>
+<p>Section-by-section tour of every file: what it does, why it is shaped that way, and
+what to point at in a live review. Companion documents: <code>README.md</code> (user-facing),
+<code>DECISIONS.md</code> (the "why" behind every choice, with options and trade-offs).</p>
+<p>State at the final commit: <strong>72 tests passing (68 API + 4 browser e2e), ruff clean,
+Docker image builds and runs healthy as a non-root user, CI runs lint + tests +
+e2e + an image smoke on every push.</strong> The solution went through a critical review
+after implementation; the two substantive bugs it found (escaped-unicode
+false-rejection, ASCII-only <code>top_words</code>) are fixed here with regression tests — the
+story is in <code>DECISIONS.md</code> → "Post-review fixes".</p>
+<blockquote>
+<p><strong>Where these docs live:</strong> this walkthrough, <code>DECISIONS.md</code> and the generated HTML
+pages sit in <code>string-analysis-notes/</code>, <em>outside</em> the repository — the repo itself
+stays a standalone project with a concise README.</p>
+</blockquote>
+<h2 id="0-the-big-picture">0. The big picture</h2>
+<blockquote>
+<p><strong>In plain words:</strong> the app counts things in text. You send it a string, it counts
+words, characters, sentences… and sends the answers back. Everything else — config,
+error shapes, Docker, tests — exists to make that one job safe,
+observable, and shippable.</p>
+</blockquote>
+<h3 id="layers">Layers</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Role</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>app/config.py</code></td>
+<td>settings from environment variables</td>
+<td>pydantic-settings only</td>
+</tr>
+<tr>
+<td><code>app/models.py</code></td>
+<td>the public JSON contract (pydantic schemas)</td>
+<td>pydantic only</td>
+</tr>
+<tr>
+<td><code>app/errors.py</code></td>
+<td>error envelope + <code>ApiError</code> exception</td>
+<td>fastapi.responses</td>
+</tr>
+<tr>
+<td><code>app/analysis.py</code></td>
+<td>pure analysis functions + registry</td>
+<td>config (for wiring only)</td>
+</tr>
+<tr>
+<td><code>app/main.py</code></td>
+<td>web layer: factory, routes, middleware, handlers</td>
+<td>everything above</td>
+</tr>
+<tr>
+<td><code>static/index.html</code></td>
+<td>single-page UI for non-developers</td>
+<td>the HTTP API only</td>
+</tr>
+<tr>
+<td><code>tests/</code></td>
+<td>72 tests: unit + integration + browser e2e</td>
+<td>the <code>app</code> package</td>
+</tr>
+</tbody>
+</table>
+<p>The dependency arrows point one way: <strong>web → domain → config</strong>. The analysis functions
+never import FastAPI, so they are testable without an app and reusable anywhere.
+Config is injected through a factory rather than read globally — that is what lets
+tests run the identical code with a 50-character limit.</p>
+<h3 id="request-lifecycle">Request lifecycle</h3>
+<ol>
+<li>Browser opens <code>/</code> → <code>index.html</code> is served (<code>FileResponse</code>).</li>
+<li>The UI calls <code>GET /health</code> → it learns the character limit and the analysis
+   catalogue. Single source of truth: nothing about the contract is hardcoded in the UI.</li>
+<li>User submits → <code>POST /analyze?analyses=word_count,...</code> with JSON body <code>{"text": ...}</code>.</li>
+<li><strong>Size-guard middleware</strong>: if the declared <code>Content-Length</code> exceeds the byte bound
+   (<code>chars × 12 + 4 KiB</code>, sized for worst-case JSON escaping), the request is rejected
+   with <code>413</code> <em>before the body is read or buffered</em>.</li>
+<li>Routing → pydantic parses the body (<code>AnalyzeRequest</code>): missing/wrong-typed field →
+   <code>422</code> envelope with sanitised per-field details.</li>
+<li>Route handler: the <strong>authoritative</strong> character check (<code>len(text) &gt; max_input_chars</code>
+   → <code>413</code> envelope). This also covers chunked requests that carry no Content-Length.</li>
+<li><code>_parse_requested_analyses</code>: case-insensitive, whitespace-tolerant, duplicates
+   collapsed order-preserving, at least one required; unknown name → <code>422</code> with the
+   valid list attached so the client can self-correct.</li>
+<li>Each selected analysis runs over the text — pure functions, no side effects.</li>
+<li>Response: <code>{analyses, results, meta}</code>. Any failure at any layer leaves the <strong>same</strong>
+   error envelope; an unexpected bug becomes a generic <code>500</code> while the full traceback
+   is logged server-side only.</li>
+</ol>
+<p>Every request — whatever the outcome — leaves exactly one log line behind
+(accepted: INFO, rejected: WARNING); user text is never logged (see §6).</p>
+<h2 id="1-the-toolbox-every-tool-in-this-project">1. The toolbox — every tool in this project</h2>
+<blockquote>
+<p><strong>In plain words:</strong> a project is never just its code — it's the collection of
+machines and tools that keep the code running, checked, and shipped. This section
+names every one of them, explains what it actually <em>does</em>, and points at the exact
+place it lives in this codebase. Everything after this section assumes you've read
+it.</p>
+</blockquote>
+<h3 id="the-shape-of-everything-on-one-screen">The shape of everything, on one screen</h3>
+<div class="highlight"><pre><span></span><code> browser ──HTTP──▶ uvicorn ──ASGI──▶ FastAPI app (create_app)
+   UI          ┃     (socket +      ┃   ├ size-guard middleware (too big? 413)
+              ┃     HTTP parser)    ┃   ├ route table (@app.get/post → function)
+              ┃                     ┃   ├ pydantic validates the JSON body / query
+              ┃                     ┃   └ analysis functions (pure Python)
+              ┗━━━━━━━━━━━━━━━━━━━━━┛        │
+       one JSON envelope back                  ▼
+       (success or error)              stdout log line
+</code></pre></div>
+
+<p>Read it left to right: a request arrives over the network, gets parsed by uvicorn,
+is handed to FastAPI as an <em>ASGI message</em>, passes through the size guard, lands in a
+route function, is validated by pydantic, is computed by <code>analysis.py</code>, and leaves
+as one JSON envelope — with exactly one log line written along the way. Every file
+in this project sits somewhere on that line; the sections below walk it in order.</p>
+<h3 id="python-the-runtime">Python (the runtime)</h3>
+<p><strong>What it is:</strong> the language the whole app is written in. The version floor is set in
+<code>pyproject.toml</code> (<code>requires-python = "&gt;=3.12"</code>); CI installs exactly 3.12.</p>
+<p><strong>Where it shows up:</strong> literally everywhere — every <code>.py</code> file.</p>
+<p><strong>Why it's needed / if removed:</strong> without a runtime there is no program. Python was
+chosen for its readability and because the entire web/data ecosystem (FastAPI,
+pydantic, pytest, Playwright) has first-class support here. The standard library
+does real work in this project too: <code>logging</code>, <code>statistics</code>, <code>time</code>, <code>re</code>,
+<code>functools</code>, <code>collections</code>, <code>os</code>, <code>json</code>.</p>
+<h3 id="uv-dependencies-virtual-environments-test-runner-glue">uv (dependencies + virtual environments + test runner glue)</h3>
+<p><strong>What it is:</strong> one fast tool that replaces pip + pip-tools + virtualenv. It owns
+three files: <code>pyproject.toml</code> (the <em>manifest</em> — what you asked for), <code>uv.lock</code> (the
+<em>lockfile</em> — the exact resolved versions of every package, down to hashes), and
+<code>.venv/</code> (the <em>virtual environment</em> — an isolated folder where packages are
+installed so they can't collide with anything else on the machine).</p>
+<p><strong>Where it shows up:</strong> <code>uv sync</code> (Dockerfile, CI), <code>uv run pytest</code> / <code>uv run uvicorn</code>
+(everywhere — locally, in docs, in CI). The lockfile is committed to git.</p>
+<p><strong>Why it's needed / if removed:</strong> without a lockfile, "works on my machine" becomes
+a certainty — today's install of a dependency could differ from tomorrow's. <code>uv sync</code>
+installs <em>exactly</em> what <code>uv.lock</code> pins; <code>uv run</code> guarantees a command executes
+against that exact environment. If removed: you'd be back to <code>pip install -r</code> with
+no reproducibility, and CI couldn't prove the image matches local.</p>
+<h3 id="pydantic-pydantic-settings-validation-at-the-boundary">pydantic + pydantic-settings (validation at the boundary)</h3>
+<p><strong>What it is:</strong> pydantic is a library where you describe data as Python classes with
+<em>type annotations</em>, and it turns those annotations into runtime rules. When data
+arrives (from an HTTP request, an env var, a file), pydantic checks it against the
+rules and either produces a clean typed object or raises a precise error.
+pydantic-settings is its configuration sibling: same idea, but reads from environment
+variables instead of JSON.</p>
+<p><strong>Where it shows up:</strong> <code>app/models.py</code> (every request/response shape — <code>AnalyzeRequest</code>,
+<code>AnalyzeResponse</code>, <code>ErrorResponse</code>), <code>app/config.py</code> (<code>Settings</code>).</p>
+<p><strong>Why it's needed / if removed:</strong> FastAPI <em>uses</em> pydantic underneath — if removed,
+FastAPI loses its input validation, its OpenAPI schema (the <code>/docs</code> page is literally
+generated from these classes), and its automatic 422 error shape. Without validation,
+every route function would need to hand-check types, which is where real projects
+grow subtle bugs. If removed: the API silently accepts garbage.</p>
+<h3 id="fastapi-starlette-the-web-framework">FastAPI + Starlette (the web framework)</h3>
+<p><strong>What it is:</strong> two layers. <strong>Starlette</strong> is the low-level ASGI toolkit — it owns the
+routing table, request/response objects, middleware, and static file serving.
+<strong>FastAPI</strong> sits on top: path-operation decorators (<code>@app.get</code>), automatic
+validation via pydantic, dependency injection, and auto-generated docs. You'll see
+both names: FastAPI's <code>ExceptionHandlers</code>, <code>Request</code>, <code>Response</code> all originate in
+Starlette; FastAPI re-exports them.</p>
+<p><strong>Where it shows up:</strong> <code>app/main.py</code> (<code>create_app()</code> factory, routes, handlers),
+<code>app/errors.py</code> (the handler signatures take Starlette types).</p>
+<p><strong>Why it's needed / if removed:</strong> this is the part that speaks HTTP. If removed you'd
+hand-write socket parsing, routing, JSON handling, and docs generation — weeks of
+plumbing with more bugs than a framework would ever have had. FastAPI was chosen
+because it's the current default for new Python APIs: async-native, type-driven, and
+its OpenAPI generation gives you an interactive API page (<code>/docs</code>) for free.</p>
+<h3 id="uvicorn-the-server-that-owns-the-socket">uvicorn (the server that owns the socket)</h3>
+<p><strong>What it is:</strong> an ASGI server. A web framework like FastAPI is a <em>library</em> — it
+can't listen on a network port by itself. Uvicorn is the program that binds the TCP
+port, parses raw HTTP into ASGI messages, calls your FastAPI app, and writes the
+response back out.</p>
+<p><strong>Where it shows up:</strong> the run command <code>uv run uvicorn app.main:app --reload</code>
+(module path + <code>:</code> + the variable name of the app object), in the Dockerfile <code>CMD</code>,
+and in every dev instruction. <code>--reload</code> watches <code>.py</code> files and restarts the worker
+on change.</p>
+<p><strong>Why it's needed / if removed:</strong> without a server, nothing can be reached over the
+network — <code>import app.main</code> would work but no browser could ever connect.</p>
+<h3 id="the-logging-module-stdlib">the <code>logging</code> module (stdlib)</h3>
+<p><strong>What it is:</strong> Python's built-in structured logging. You emit <em>records</em> (message +
+severity level); <em>handlers</em> decide where they go (stdout, a file, ...); <em>formatters</em>
+decide how each line looks. One <code>logging.Formatter</code> subclass swaps text for JSON
+(<code>JsonLogFormatter</code>, in <code>app/main.py</code>).</p>
+<p><strong>Where it shows up:</strong> <code>app/main.py</code> (<code>_configure_logging</code>, the per-request log
+line). Configuration comes from env vars — <code>STRINGANALYSIS_LOG_LEVEL</code>,
+<code>STRINGANALYSIS_LOG_FORMAT</code>.</p>
+<p><strong>Why it's needed / if removed:</strong> without logs, a production incident is a blank
+page — you can't see what was requested, how long it took, or why something failed.
+Logs go to stdout only (the twelve-factor convention: the runtime, not the app,
+decides where output is stored). The README's <em>Logs</em> section says exactly where to
+find them in every deployment shape.</p>
+<h3 id="pytest-testclient-fixtures-markers">pytest (+ TestClient, fixtures, markers)</h3>
+<p><strong>What it is:</strong> Python's testing framework. Three pieces do the heavy lifting here:</p>
+<ul>
+<li><strong>TestClient</strong> (<code>tests/conftest.py</code>) — sends real HTTP-shaped requests directly
+  into the ASGI app <em>in-process</em>. No network socket, no server process: it calls
+  uvicorn's counterpart from the inside, so tests run in milliseconds.</li>
+<li><strong>Fixtures</strong> (<code>settings</code>, <code>app</code>, <code>client</code>) — reusable setup functions that pytest
+  injects into any test by name. A test asking for <code>client</code> gets a fresh TestClient
+  wired to the app automatically.</li>
+<li><strong>Markers</strong> (<code>@pytest.mark.e2e</code>) — labels on tests so they can be selected or
+  excluded. <code>pyproject.toml</code> sets <code>addopts = ["-m", "not e2e"]</code>, so plain
+  <code>uv run pytest</code> skips browser tests; <code>uv run pytest -m e2e</code> runs only those.</li>
+</ul>
+<p><strong>Where it shows up:</strong> all of <code>tests/</code>.</p>
+<p><strong>Why it's needed / if removed:</strong> without a test suite, every "fix" is a guess and
+every refactor is a gamble. The 61 API tests are the safety net that let the code be
+changed aggressively; the marker split keeps them fast by default and still runnable
+on demand.</p>
+<h3 id="playwright-a-real-browser-driven-by-code">Playwright (a real browser, driven by code)</h3>
+<p><strong>What it is:</strong> a browser-automation tool — it launches a real Chromium (the same
+engine as Chrome) and lets test code click, type, and read the page exactly as a
+human would.</p>
+<p><strong>Where it shows up:</strong> <code>tests/test_ui_e2e.py</code> (4 tests: page loads, analyze flow,
+HTML injection stays inert, empty-state handling) and <code>.github/workflows/ci.yml</code>
+(installs Chromium on the runner, then runs the e2e job).</p>
+<p><strong>Why it's needed / if removed:</strong> API tests prove the <em>service</em>; they can't prove the
+<em>page</em>. A JS typo that breaks every button is invisible to pytest but obvious to a
+browser. Playwright closes exactly that gap — it's why this project can claim
+"tested end to end" honestly.</p>
+<h3 id="ruff-linter-formatter">ruff (linter + formatter)</h3>
+<p><strong>What it is:</strong> one tool that both <em>lints</em> (finds bugs and style problems: unused
+imports, undefined names, risky patterns) and <em>formats</em> (rewrites code to a single
+canonical style — like a spell-checker for indentation).</p>
+<p><strong>Where it shows up:</strong> <code>ruff.toml</code> at the repo root (line length, rules), and CI
+runs <code>ruff check .</code> + <code>ruff format --check .</code> on every push.</p>
+<p><strong>Why it's needed / if removed:</strong> without a formatter, every code review argues about
+style instead of logic; without a linter, dead code and subtle bugs accumulate.
+Ruff was chosen because it replaces flake8 + isort + black with one fast tool.</p>
+<h3 id="docker-docker-compose-packaging-and-running">Docker + docker-compose (packaging and running)</h3>
+<p><strong>What it is:</strong> Docker builds the app into an <em>image</em> — a frozen filesystem snapshot
+plus a command to run — so it behaves identically anywhere. A <code>Dockerfile</code> is the
+recipe; <code>docker-compose.yml</code> is the "run it with these settings" file.</p>
+<p><strong>Where it shows up:</strong> <code>Dockerfile</code> (multi-stage: install deps → copy app → run as
+non-root), <code>docker-compose.yml</code> (port mapping, env vars, healthcheck, restart
+policy), and the CI <code>docker</code> job (builds the image and smoke-tests <code>/health</code>).</p>
+<p><strong>Why it's needed / if removed:</strong> "works on my machine" again — and worse, no safe
+default deployment. The Dockerfile encodes production hygiene: pinned Python,
+non-root user, healthcheck. If removed: reviewers can't verify the production
+story, and the README's container instructions become fiction.</p>
+<h3 id="github-actions-ci-the-robot-reviewer">GitHub Actions (CI — the robot reviewer)</h3>
+<p><strong>What it is:</strong> GitHub's automation: every push to <code>main</code> and every PR spins up a
+fresh virtual machine ("runner"), checks out the code, and executes the workflow
+file step by step. If any step fails, the push is marked red.</p>
+<p><strong>Where it shows up:</strong> <code>.github/workflows/ci.yml</code> — two jobs in parallel: <code>test</code>
+(uv sync → ruff → 61 API tests → Chromium install → 4 e2e tests) and <code>docker</code>
+(image build + <code>/health</code> smoke from inside the container).</p>
+<p><strong>Why it's needed / if removed:</strong> tests that only run locally are tests that rot.
+CI makes "the suite is green" an <em>enforceable</em> claim on every single commit — and
+it's free for public repos.</p>
+<h3 id="git-version-control">Git (version control)</h3>
+<p><strong>What it is:</strong> the system that records every change as a snapshot ("commit") with
+an author, a message, and a timestamp, so any state can be returned to and every
+change can be attributed. GitHub hosts the repo's copy off-machine.</p>
+<p><strong>Where it shows up:</strong> the whole repo (this file's directory is deliberately <em>not</em> a
+git repo — the AI-workshop docs stay outside the project, per DECISIONS #17).</p>
+<p><strong>Why it's needed / if removed:</strong> no history, no collaboration, no CI trigger, no
+rollback. The commit history itself is part of the deliverable: it shows the work
+arriving in reviewable stages rather than one unexplained dump.</p>
+<h3 id="the-browser-stack-what-the-ui-is-made-of">The browser stack (what the UI is made of)</h3>
+<p><strong>What it is:</strong> three plain web technologies, no framework: <strong>HTML</strong> (the page's
+structure — a tree of elements), <strong>CSS</strong> (how the tree looks), and <strong>JavaScript</strong>
+(the behaviour — reacting to clicks). Two JS APIs do the real work here:</p>
+<ul>
+<li><code>fetch()</code> — the browser's HTTP client; <code>await fetch("/analyze", {...})</code> sends the
+  request and resolves with a <code>Response</code> whose <code>.json()</code> parses the body.</li>
+<li>DOM building — <code>document.createElement</code>, <code>element.textContent</code>, <code>appendChild</code>.
+  Note <code>textContent</code>, never <code>innerHTML</code>: textContent <em>inserts text</em>, so a pasted
+  <code>&lt;script&gt;</code> tag stays an inert string. innerHTML would <em>parse</em> it — that's the XSS
+  hole the e2e test proves closed.</li>
+</ul>
+<p><strong>Where it shows up:</strong> <code>static/index.html</code> (the whole page).</p>
+<p><strong>Why it's needed / if removed:</strong> without a UI the API is still complete, but the
+brief asked for something non-developers can use — this is that surface, and it's
+why the Playwright tests have something to drive.</p>
+<h2 id="2-appconfigpy-settings-as-environment">2. <code>app/config.py</code> — settings as environment</h2>
+<blockquote>
+<p><strong>In plain words:</strong> every knob (input limit, reading speed, log level/format) lives
+in an environment variable, like settings on the back of an appliance. The code
+never hardcodes them; changing the environment changes the behaviour.</p>
+</blockquote>
+<p>Full file:</p>
+<div class="highlight"><pre><span></span><code><span class="sd">"""Application settings: ``STRINGANALYSIS_*`` environment variables, a local</span>
+<span class="sd">``.env``, and optional profile files from ``config/`` (12-factor)."""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_settings</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">BaseSettings</span><span class="p">,</span>
+    <span class="n">DotEnvSettingsSource</span><span class="p">,</span>
+    <span class="n">SettingsConfigDict</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">PROFILES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"dev"</span><span class="p">,</span> <span class="s2">"prod"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">)</span>
+<span class="n">_PROFILE_DIR</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="s2">"config"</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">BaseSettings</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Runtime settings, overridable via environment variables."""</span>
+
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">SettingsConfigDict</span><span class="p">(</span>
+        <span class="n">env_prefix</span><span class="o">=</span><span class="s2">"STRINGANALYSIS_"</span><span class="p">,</span>
+        <span class="n">env_file</span><span class="o">=</span><span class="s2">".env"</span><span class="p">,</span>
+        <span class="n">env_file_encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">,</span>
+        <span class="n">extra</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="c1"># gt=0 so nonsense values fail loudly at startup, not at runtime.</span>
+    <span class="n">max_input_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="mi">10_000</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">reading_wpm</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="mi">220</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">log_level</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"INFO"</span>
+    <span class="n">log_format</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"text"</span><span class="p">,</span> <span class="s2">"json"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"text"</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">settings_customise_sources</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span>
+        <span class="n">settings_cls</span><span class="p">,</span>
+        <span class="n">init_settings</span><span class="p">,</span>
+        <span class="n">env_settings</span><span class="p">,</span>
+        <span class="n">dotenv_settings</span><span class="p">,</span>
+        <span class="n">file_secret_settings</span><span class="p">,</span>
+    <span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Layer order: init kwargs &gt; real env vars &gt; profile file &gt; .env &gt; defaults.</span>
+
+<span class="sd">        ``STRINGANALYSIS_PROFILE`` selects ``config/&lt;profile&gt;.env``; an unknown or</span>
+<span class="sd">        missing profile fails loudly at startup, like any bad value.</span>
+<span class="sd">        """</span>
+        <span class="n">sources</span> <span class="o">=</span> <span class="p">[</span><span class="n">init_settings</span><span class="p">,</span> <span class="n">env_settings</span><span class="p">]</span>
+        <span class="n">profile</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"STRINGANALYSIS_PROFILE"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">profile</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">profile</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">PROFILES</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"STRINGANALYSIS_PROFILE must be one of </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">PROFILES</span><span class="p">)</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">profile</span><span class="si">!r}</span><span class="s2">"</span>
+                <span class="p">)</span>
+            <span class="n">path</span> <span class="o">=</span> <span class="n">_PROFILE_DIR</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">profile</span><span class="si">}</span><span class="s2">.env"</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"missing profile file: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">sources</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">DotEnvSettingsSource</span><span class="p">(</span><span class="n">settings_cls</span><span class="p">,</span> <span class="n">env_file</span><span class="o">=</span><span class="n">path</span><span class="p">))</span>
+        <span class="n">sources</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">dotenv_settings</span><span class="p">,</span> <span class="n">file_secret_settings</span><span class="p">])</span>
+        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">sources</span><span class="p">)</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">max_input_bytes</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Worst-case request body size: 12 bytes per character (the cost of</span>
+<span class="sd">        ``\uXXXX``-escaping non-ASCII) plus envelope headroom. The route's</span>
+<span class="sd">        character check stays authoritative; this bound only rejects bodies</span>
+<span class="sd">        that could never contain valid input, before reading them."""</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_input_chars</span> <span class="o">*</span> <span class="mi">12</span> <span class="o">+</span> <span class="mi">4096</span>
+
+
+<span class="nd">@lru_cache</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_settings</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Cached settings instance — environment parsed once per process."""</span>
+    <span class="k">return</span> <span class="n">Settings</span><span class="p">()</span>
+</code></pre></div>
+
+<p>What to say about it:</p>
+<ul>
+<li><strong>12-factor</strong>: env vars with a <code>STRINGANALYSIS_</code> prefix; bumping the limit in
+  production is an env change + restart, no rebuild. <code>.env</code> works locally;
+  <code>extra="ignore"</code> means unknown vars don't break boot.</li>
+<li><strong>Fails loudly at startup</strong>: <code>Field(gt=0)</code> constraints mean <code>max_input_chars=0</code> or
+  a negative <code>reading_wpm</code> raises a validation error at process start — never a
+  nonsense 413-on-every-request at 3am. (A review found this was claimed but not
+  enforced; now it is, with a test.)</li>
+<li><strong><code>max_input_bytes</code> is derived, not duplicated</strong>: one property computes the byte
+  bound from the char limit, so the two can never drift. The <code>× 12</code> factor is the
+  worst case of JSON escaping — <code>\uXXXX</code> is 6 bytes for BMP characters, surrogate
+  pairs 12 — which is why valid escaped input at exactly the limit is never
+  false-rejected (regression test in <code>test_api.py</code>).</li>
+<li><strong><code>lru_cache</code> on <code>get_settings()</code></strong>: environment parsed once per process;
+  <code>create_app</code> can still take an explicit <code>Settings</code> for tests, so the cache never
+  interferes with testability.</li>
+<li><strong><code>log_format</code> is a <code>Literal</code></strong>: only <code>"text"</code> or <code>"json"</code> are accepted — a typo
+  fails at startup like every other bad setting, not silently at 3am.</li>
+</ul>
+<h3 id="how-the-tools-show-up-in-this-file-pydantic-settings-mechanically">How the tools show up in this file: pydantic-settings, mechanically</h3>
+<p>At construction, <code>Settings()</code> reads every <code>STRINGANALYSIS_*</code> variable out of
+<code>os.environ</code> — pydantic-settings maps <code>env_prefix = "STRINGANALYSIS_"</code> plus each
+field name to a variable name (<code>MAX_INPUT_CHARS</code> → <code>STRINGANALYSIS_MAX_INPUT_CHARS</code>).
+The <code>Field</code> constraints (<code>gt=0</code>) and the <code>Literal</code> choices are enforced at
+that moment: a bad value raises <code>ValidationError</code> <em>before a single route can serve
+traffic</em> — that's why the tests assert on startup failure rather than request-time
+behaviour. <code>get_settings()</code> wraps the whole thing in <code>@lru_cache</code>, so the environment
+is read exactly once per process — and tests get one obvious thing to clear between
+cases. <strong>The tool's job in one line:</strong> turn untyped strings from the OS into typed,
+validated Python objects, or fail loudly at boot.</p>
+<h3 id="config-profiles-dev-prod-test">Config profiles: dev / prod / test</h3>
+<p><code>STRINGANALYSIS_PROFILE=dev|prod|test</code> makes <code>Settings</code> also read
+<code>config/&lt;profile&gt;.env</code> — three committed examples of the same code running under
+different environments (<code>dev.env</code>: DEBUG logs; <code>prod.env</code>: INFO + JSON logs;
+<code>test.env</code>: 50-char limit, quiet logs). The wiring is pydantic-settings'
+<code>settings_customise_sources</code> hook: it prepends a <code>DotEnvSettingsSource</code> for the
+profile file <em>between</em> real env vars and <code>.env</code>, giving the layer order
+<strong>init kwargs &gt; env vars &gt; profile file &gt; <code>.env</code> &gt; defaults</strong>. An unknown profile
+name raises <code>ValueError</code> at construction — the same fail-loudly-at-boot rule as
+every other bad setting. <code>docker-compose.yml</code> ships with <code>STRINGANALYSIS_PROFILE=prod</code>
+so the container runs the production profile out of the box; real env vars still win,
+which is how CI and ad-hoc runs override anything. <code>tests/test_config.py</code> pins all
+seven of these behaviours.</p>
+<h2 id="3-appmodelspy-the-public-json-contract">3. <code>app/models.py</code> — the public JSON contract</h2>
+<blockquote>
+<p><strong>In plain words:</strong> these schemas are the shape of the conversation — what may be
+asked for and what will always be answered. Both sides code against them, and the
+same definitions generate the interactive <code>/docs</code> page.</p>
+</blockquote>
+<p>The pydantic schemas live in their own file so the contract is readable in one place
+and <code>main.py</code> stays focused on wiring. They also drive the OpenAPI docs at <code>/docs</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AnalyzeRequest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""POST body: the string to analyse."""</span>
+
+    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"The string to analyse."</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ResponseMeta</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">processing_ms</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"Server-side analysis time in milliseconds."</span><span class="p">)</span>
+    <span class="n">input_chars</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"Length of the accepted input, in characters."</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AnalyzeResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">analyses</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"Analyses that were run, in request order."</span><span class="p">)</span>
+    <span class="n">results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"Results keyed by analysis name."</span><span class="p">)</span>
+    <span class="n">meta</span><span class="p">:</span> <span class="n">ResponseMeta</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">HealthResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">max_input_chars</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">analyses</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ErrorDetail</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">details</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ErrorResponse</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""The single error shape (documented so /docs shows it too)."""</span>
+
+    <span class="n">error</span><span class="p">:</span> <span class="n">ErrorDetail</span>
+</code></pre></div>
+
+<p>Design points: <code>text: str</code> makes pydantic enforce "a string, present" at the boundary
+— the route never sees a non-string. <code>results</code> is an open <code>dict</code> keyed by analysis
+name so adding an analysis never breaks the response schema. <code>ErrorResponse</code> exists
+mainly so <code>/docs</code> <em>shows</em> the error shape, not just describes it in prose.</p>
+<h3 id="how-the-tools-show-up-in-this-file-pydantic-mechanically">How the tools show up in this file: pydantic, mechanically</h3>
+<p>Each class is a set of <em>annotations</em> (<code>text: str</code>, <code>processing_ms: float</code>) that
+pydantic turns into runtime rules at call time. Incoming: FastAPI validates the body
+against <code>AnalyzeRequest</code> — a missing or wrong-typed <code>text</code> produces a field-precise
+<code>ValidationError</code>, which the app's handler turns into the 422 envelope (the <code>analyses</code>
+query parameter is checked separately against the registry). Outgoing:
+<code>AnalyzeResponse</code> and <code>ResponseMeta</code> shape the response JSON and pin its types and
+key order. The same annotations also generate the OpenAPI schema, so <code>/docs</code> is
+<em>built from these classes</em> — the documentation cannot drift from the code. <strong>The tool's
+job in one line:</strong> one declaration that validates input, shapes output, and documents
+the API.</p>
+<h2 id="4-apperrorspy-one-shape-for-every-failure">4. <code>app/errors.py</code> — one shape for every failure</h2>
+<blockquote>
+<p><strong>In plain words:</strong> no matter how something breaks, the answer looks the same — a
+small JSON <code>error</code> object with a code and a human message. Clients never have to
+guess what failed or parse exceptions.</p>
+</blockquote>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ErrorCode</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Stable machine-readable error codes (part of the public contract)."""</span>
+
+    <span class="n">VALIDATION_ERROR</span> <span class="o">=</span> <span class="s2">"validation_error"</span>
+    <span class="n">INPUT_TOO_LARGE</span> <span class="o">=</span> <span class="s2">"input_too_large"</span>
+    <span class="n">NOT_FOUND</span> <span class="o">=</span> <span class="s2">"not_found"</span>
+    <span class="n">METHOD_NOT_ALLOWED</span> <span class="o">=</span> <span class="s2">"method_not_allowed"</span>
+    <span class="n">INTERNAL_ERROR</span> <span class="o">=</span> <span class="s2">"internal_error"</span>
+    <span class="c1"># Fallback for Starlette statuses not individually mapped (e.g. 400).</span>
+    <span class="n">HTTP_ERROR</span> <span class="o">=</span> <span class="s2">"http_error"</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ApiError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Expected, client-facing failure, rendered by the handler in app/main.py."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">status_code</span><span class="p">,</span> <span class="n">code</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">details</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span> <span class="o">...</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">error_response</span><span class="p">(</span><span class="n">status_code</span><span class="p">,</span> <span class="n">code</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">details</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JSONResponse</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Build the single error shape every endpoint failure uses."""</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="n">code</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">:</span> <span class="n">message</span><span class="p">}</span>
+    <span class="k">if</span> <span class="n">details</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">body</span><span class="p">[</span><span class="s2">"details"</span><span class="p">]</span> <span class="o">=</span> <span class="n">details</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status_code</span><span class="p">,</span> <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="n">body</span><span class="p">})</span>
+</code></pre></div>
+
+<ul>
+<li><strong>Codes are constants, not strings scattered in handlers</strong> — clients can branch on
+  <code>code</code> without parsing message text. They are the public contract, documented in
+  the README table.</li>
+<li><strong><code>ApiError</code> for expected failures</strong>: route code raises it; one handler converts it
+  to the envelope. Business logic never constructs HTTP responses.</li>
+<li><strong>One factory</strong> means every error path — validation, oversize, routing, bugs —
+  produces the identical structure. The UI can render any error uniformly.</li>
+<li><code>details</code> is optional machine-readable extras (e.g. the valid analyses list on a
+  422, or <code>received_chars</code> on a 413).</li>
+</ul>
+<h3 id="how-the-tools-show-up-in-this-file-fastapis-exception-dispatch-mechanically">How the tools show up in this file: FastAPI's exception dispatch, mechanically</h3>
+<p>When <em>anything</em> escapes a route function, FastAPI consults a handler table keyed by
+exception class. <code>_register_error_handlers</code> populates that table with four entries:
+<code>ApiError</code> (its own status + envelope), <code>RequestValidationError</code> (pydantic's 422),
+<code>StarletteHTTPException</code> (framework-generated 404/405/…), and a catch-all
+<code>Exception</code> (500, with the real message replaced by a fixed string). Each handler is
+a plain async function taking <code>(request, exc)</code> and returning a JSON <code>Response</code> —
+which is why <em>every</em> failure leaves through the same door wearing the same envelope.
+<strong>The tool's job in one line:</strong> guarantee that no exception can ever escape as a raw
+stack trace or an inconsistent error shape.</p>
+<h2 id="5-appanalysispy-the-pure-domain">5. <code>app/analysis.py</code> — the pure domain</h2>
+<blockquote>
+<p><strong>In plain words:</strong> the counting brain. Pure arithmetic on strings — no web, no
+files, no state — so it can be tested like arithmetic and reused anywhere.</p>
+</blockquote>
+<p>Every analysis is a side-effect-free function of the text. Full file:</p>
+<div class="highlight"><pre><span></span><code><span class="sd">"""Pure string-analysis functions: text in, JSON-serialisable result out.</span>
+
+<span class="sd">Side-effect free and web-layer free, so they unit-test in isolation. Adding an</span>
+<span class="sd">analysis = one function here + one ``ANALYSIS_DESCRIPTIONS`` entry."""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">partial</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">Settings</span>
+
+<span class="c1"># "word" for top_words: unicode letters/digits, apostrophes inside ("don't" =</span>
+<span class="c1"># one token), underscores excluded.</span>
+<span class="n">_WORD_RE</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\W_]+(?:'[^\W_]+)*"</span><span class="p">)</span>
+
+<span class="c1"># sentence end: .!? followed by whitespace/end — the lookahead keeps "3.14"</span>
+<span class="c1"># from counting as a full stop.</span>
+<span class="n">_SENTENCE_END_RE</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[.!?]+(?=\s|$)"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">word_count</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Number of whitespace-separated tokens."""</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">char_count</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Total character count and the count excluding whitespace."""</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"total"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">),</span>
+        <span class="s2">"excluding_whitespace"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">text</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">c</span><span class="o">.</span><span class="n">isspace</span><span class="p">()),</span>
+    <span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">sentence_count</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Sentences by terminating punctuation; non-empty text without one counts</span>
+<span class="sd">    as a single sentence."""</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">_SENTENCE_END_RE</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">text</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">count</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">text</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="n">count</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">reading_time</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">wpm</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">220</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Estimated reading time in minutes at the given words-per-minute rate."""</span>
+    <span class="n">words</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
+    <span class="n">minutes</span> <span class="o">=</span> <span class="nb">round</span><span class="p">(</span><span class="n">words</span> <span class="o">/</span> <span class="n">wpm</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">wpm</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"minutes"</span><span class="p">:</span> <span class="n">minutes</span><span class="p">,</span> <span class="s2">"words"</span><span class="p">:</span> <span class="n">words</span><span class="p">,</span> <span class="s2">"wpm"</span><span class="p">:</span> <span class="n">wpm</span><span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">top_words</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""The ``n`` most frequent words, case-insensitive; ties broken by first</span>
+<span class="sd">    appearance (``Counter.most_common`` behaviour)."""</span>
+    <span class="n">counts</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">_WORD_RE</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">lower</span><span class="p">()))</span>
+    <span class="k">return</span> <span class="p">[{</span><span class="s2">"word"</span><span class="p">:</span> <span class="n">word</span><span class="p">,</span> <span class="s2">"count"</span><span class="p">:</span> <span class="n">count</span><span class="p">}</span> <span class="k">for</span> <span class="n">word</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="n">counts</span><span class="o">.</span><span class="n">most_common</span><span class="p">(</span><span class="n">n</span><span class="p">)]</span>
+
+
+<span class="c1"># source of truth for valid analysis names (error details + OpenAPI docs)</span>
+<span class="n">ANALYSIS_DESCRIPTIONS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"word_count"</span><span class="p">:</span> <span class="s2">"Number of words in the text."</span><span class="p">,</span>
+    <span class="s2">"char_count"</span><span class="p">:</span> <span class="s2">"Total and non-whitespace character counts."</span><span class="p">,</span>
+    <span class="s2">"sentence_count"</span><span class="p">:</span> <span class="s2">"Number of sentences (punctuation-based approximation)."</span><span class="p">,</span>
+    <span class="s2">"reading_time"</span><span class="p">:</span> <span class="s2">"Estimated reading time in minutes."</span><span class="p">,</span>
+    <span class="s2">"top_words"</span><span class="p">:</span> <span class="s2">"The most frequent words, with counts."</span><span class="p">,</span>
+<span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_analyses</span><span class="p">(</span><span class="n">settings</span><span class="p">:</span> <span class="n">Settings</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""Bind config-dependent analyses (reading speed) to callables — config is</span>
+<span class="sd">    injected here, never read globally, so the functions stay pure."""</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"word_count"</span><span class="p">:</span> <span class="n">word_count</span><span class="p">,</span>
+        <span class="s2">"char_count"</span><span class="p">:</span> <span class="n">char_count</span><span class="p">,</span>
+        <span class="s2">"sentence_count"</span><span class="p">:</span> <span class="n">sentence_count</span><span class="p">,</span>
+        <span class="s2">"reading_time"</span><span class="p">:</span> <span class="n">partial</span><span class="p">(</span><span class="n">reading_time</span><span class="p">,</span> <span class="n">wpm</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">reading_wpm</span><span class="p">),</span>
+        <span class="s2">"top_words"</span><span class="p">:</span> <span class="n">top_words</span><span class="p">,</span>
+    <span class="p">}</span>
+</code></pre></div>
+
+<p>Edge-case semantics (all asserted in <code>tests/test_analysis.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Edge case</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>word_count</code></td>
+<td><code>""</code>, whitespace-only</td>
+<td><code>0</code> — split-based, "hello," is one token</td>
+</tr>
+<tr>
+<td><code>char_count</code></td>
+<td>unicode</td>
+<td>counts characters, not bytes; <code>str.isspace()</code> covers tabs/newlines/unicode spaces</td>
+</tr>
+<tr>
+<td><code>sentence_count</code></td>
+<td><code>"3.14"</code></td>
+<td>not a sentence end (lookahead requires whitespace/end after <code>.</code>)</td>
+</tr>
+<tr>
+<td><code>sentence_count</code></td>
+<td>no terminator, non-empty</td>
+<td><code>1</code> — a run of words is one thought; even punctuation-only counts as 1</td>
+</tr>
+<tr>
+<td><code>reading_time</code></td>
+<td>empty text</td>
+<td><code>{"minutes": 0.0, "words": 0, ...}</code>; <code>wpm</code> guard prevents ZeroDivisionError</td>
+</tr>
+<tr>
+<td><code>top_words</code></td>
+<td><code>"don't"</code></td>
+<td>one token — the regex allows internal apostrophes</td>
+</tr>
+<tr>
+<td><code>top_words</code></td>
+<td><code>"café"</code></td>
+<td>counted whole — unicode-aware pattern (a review found the original ASCII-only regex truncated it to "caf")</td>
+</tr>
+<tr>
+<td><code>top_words</code></td>
+<td>ties</td>
+<td>broken by first appearance (<code>Counter.most_common</code> documented behaviour, asserted so it can't drift)</td>
+</tr>
+</tbody>
+</table>
+<p>The two regexes are the only "clever" parts and both are one-liners with a comment
+explaining the why. <code>ANALYSIS_DESCRIPTIONS</code> is the <strong>registry</strong>: its keys are the
+source of truth for valid query-param values (main.py validates against them, and a
+test asserts the registry and the function map never drift apart). <code>build_analyses</code>
+bakes config in via <code>partial</code> — functions stay pure, wiring stays explicit, and tests
+can inject a fake settings object.</p>
+<h3 id="how-the-tools-show-up-in-this-file-the-stdlib-mechanically">How the tools show up in this file: the stdlib, mechanically</h3>
+<p><code>re</code> compiles regex patterns <em>once at module level</em> (<code>_WORD_RE</code>, sentence splitter) —
+compilation is the expensive part, so hoisting it to import time amortises it across
+every request. <code>collections.Counter</code> is a dict that counts hashables: <code>Counter(words)</code>
+plus <code>.most_common(n)</code> is a frequency ranking with no loops written by hand.
+<code>functools.partial</code> freezes extra arguments into a new callable, so the registry can
+expose a uniform <code>fn(text) -&gt; value</code> signature even though the underlying functions
+take different arguments. Every function here is <em>pure</em> — same input, same output,
+no I/O, no globals — which is exactly why the unit tests call them directly and why
+the 500 test can monkeypatch one of them. <strong>The tool's job in one line:</strong> compute
+answers with the smallest possible machinery.</p>
+<h2 id="6-appmainpy-the-web-layer">6. <code>app/main.py</code> — the web layer</h2>
+<blockquote>
+<p><strong>In plain words:</strong> the receptionist. Requests come in at the door, the size guard
+turns away oversized ones, the brain does the counting, and every answer — success
+or failure — leaves through the same exit, and every one of them leaves a
+log line behind.</p>
+</blockquote>
+<p>Structure, top to bottom: module docstring (how to run it) → imports (including the
+five schemas from <code>app/models.py</code>) → <code>VERSION</code>, <code>STATIC_DIR</code>, logger →
+<code>create_app()</code> factory → routes → middleware registration → error handlers →
+<code>app = create_app()</code>.</p>
+<h3 id="the-factory">The factory</h3>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">create_app</span><span class="p">(</span><span class="n">settings</span><span class="p">:</span> <span class="n">Settings</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FastAPI</span><span class="p">:</span>
+    <span class="n">settings</span> <span class="o">=</span> <span class="n">settings</span> <span class="ow">or</span> <span class="n">get_settings</span><span class="p">()</span>
+    <span class="n">analyses</span> <span class="o">=</span> <span class="n">build_analyses</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+    <span class="n">available</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">ANALYSIS_DESCRIPTIONS</span><span class="p">)</span>
+
+    <span class="n">_configure_logging</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">log_level</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">log_format</span><span class="p">)</span>
+
+    <span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span>
+        <span class="n">title</span><span class="o">=</span><span class="s2">"String Analysis API"</span><span class="p">,</span>
+        <span class="n">version</span><span class="o">=</span><span class="n">VERSION</span><span class="p">,</span>
+        <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+            <span class="s2">"Analyses a submitted string and returns the selected analyses as JSON. "</span>
+            <span class="sa">f</span><span class="s2">"Maximum input size: </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters (HTTP 413 when exceeded)."</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">_register_error_handlers</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+    <span class="n">_register_size_guard</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">settings</span><span class="p">)</span>
+
+    <span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/analyze"</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">analyze</span><span class="p">(</span><span class="o">...</span><span class="p">):</span> <span class="o">...</span>
+
+    <span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/health"</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">health</span><span class="p">():</span> <span class="o">...</span>
+
+    <span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">include_in_schema</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">index</span><span class="p">():</span> <span class="o">...</span>
+
+    <span class="k">return</span> <span class="n">app</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">create_app</span><span class="p">()</span>  <span class="c1"># module-level instance used by uvicorn and tests</span>
+</code></pre></div>
+
+<ul>
+<li><strong>Factory, not global</strong>: <code>create_app(settings)</code> builds an app bound to explicit
+  config; the module-level <code>app = create_app()</code> is what uvicorn imports. Tests build
+  their own app with <code>max_input_chars=50</code> and assert the limit logic on the <em>identical</em>
+  code path — including that the error body reports <code>50</code>.</li>
+<li><strong><code>async def</code> handlers with zero awaits</strong>: routes are declared <code>async def</code> (the
+  size-guard middleware must be async in starlette, and the routes follow suit) but
+  nothing inside blocks — the analyses are synchronous pure functions running in
+  ~1ms. If the work were ever heavy, it would move to a task queue rather than block
+  the event loop (DECISIONS #1).</li>
+</ul>
+<h3 id="the-analyze-route-step-by-step">The <code>/analyze</code> route, step by step</h3>
+<div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/analyze"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">AnalyzeResponse</span><span class="p">,</span> <span class="n">responses</span><span class="o">=</span><span class="p">{</span><span class="mi">413</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span> <span class="mi">422</span><span class="p">:</span> <span class="o">...</span><span class="p">})</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">analyze</span><span class="p">(</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">AnalyzeRequest</span><span class="p">,</span>
+    <span class="n">analyses_param</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="s2">"analyses"</span><span class="p">,</span> <span class="n">description</span><span class="o">=...</span><span class="p">),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AnalyzeResponse</span><span class="p">:</span>
+    <span class="c1"># Authoritative limit: covers chunked bodies (no Content-Length) and</span>
+    <span class="c1"># unicode escapes alike.</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
+            <span class="mi">413</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"input exceeds the maximum of </span><span class="si">{</span><span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="si">}</span><span class="s2"> characters"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"max_input_chars"</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span><span class="p">,</span>
+                <span class="s2">"received_chars"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
+            <span class="p">},</span>
+        <span class="p">)</span>
+
+    <span class="n">requested</span> <span class="o">=</span> <span class="n">_parse_requested_analyses</span><span class="p">(</span><span class="n">analyses_param</span><span class="p">,</span> <span class="n">available</span><span class="p">)</span>
+
+    <span class="n">started</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">results</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">analyses</span><span class="p">[</span><span class="n">name</span><span class="p">](</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">}</span>
+    <span class="n">elapsed_ms</span> <span class="o">=</span> <span class="nb">round</span><span class="p">((</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">started</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+
+    <span class="c1"># metadata only — user text is never logged (privacy by default)</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+        <span class="s2">"analyze ok chars=</span><span class="si">%d</span><span class="s2"> analyses=</span><span class="si">%s</span><span class="s2"> processing_ms=</span><span class="si">%.2f</span><span class="s2">"</span><span class="p">,</span>
+        <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
+        <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">requested</span><span class="p">),</span>
+        <span class="n">elapsed_ms</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">AnalyzeResponse</span><span class="p">(</span>
+        <span class="n">analyses</span><span class="o">=</span><span class="n">requested</span><span class="p">,</span>
+        <span class="n">results</span><span class="o">=</span><span class="n">results</span><span class="p">,</span>
+        <span class="n">meta</span><span class="o">=</span><span class="n">ResponseMeta</span><span class="p">(</span><span class="n">processing_ms</span><span class="o">=</span><span class="n">elapsed_ms</span><span class="p">,</span> <span class="n">input_chars</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">)),</span>
+    <span class="p">)</span>
+</code></pre></div>
+
+<p>Ordering is deliberate: size check before any work; parse/validate the query param
+before running analyses; time only the analysis execution (not parsing) so the metric
+means what it says. <code>responses={413: ..., 422: ...}</code> documents both error shapes in
+the OpenAPI UI.</p>
+<h3 id="query-param-parsing-_parse_requested_analyses">Query-param parsing (<code>_parse_requested_analyses</code>)</h3>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">_parse_requested_analyses</span><span class="p">(</span><span class="n">raw</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">available</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
+            <span class="mi">422</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span>
+            <span class="s2">"no analyses requested; provide at least one via the 'analyses' query parameter"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"valid_analyses"</span><span class="p">:</span> <span class="n">available</span><span class="p">},</span>
+        <span class="p">)</span>
+    <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">available</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApiError</span><span class="p">(</span>
+            <span class="mi">422</span><span class="p">,</span>
+            <span class="n">ErrorCode</span><span class="o">.</span><span class="n">VALIDATION_ERROR</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"unknown analyses: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+            <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"valid_analyses"</span><span class="p">:</span> <span class="n">available</span><span class="p">,</span> <span class="s2">"unknown"</span><span class="p">:</span> <span class="n">unknown</span><span class="p">},</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">names</span><span class="p">))</span>  <span class="c1"># dedupe, order preserved</span>
+</code></pre></div>
+
+<p>Case-insensitive, whitespace-tolerant; <strong>all</strong> unknown names are reported at once
+(not one per request); duplicates collapsed order-preserving via <code>dict.fromkeys</code>. A
+<em>missing</em> <code>analyses</code> param never reaches this function — FastAPI's required-query
+validation catches it and lands in the same 422 envelope. Repeated <code>?analyses=</code> query
+params follow starlette's built-in rule: <strong>last value wins</strong> (a deliberate framework
+default, documented — DECISIONS "Minor defaults").</p>
+<h3 id="the-size-guard-middleware">The size-guard middleware</h3>
+<div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">reject_oversized_body</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+    <span class="n">length</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"content-length"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">method</span> <span class="o">==</span> <span class="s2">"POST"</span> <span class="ow">and</span> <span class="n">length</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">declared</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">length</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="n">declared</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>  <span class="c1"># malformed header — fall through to normal handling</span>
+        <span class="k">if</span> <span class="n">declared</span> <span class="o">&gt;</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_bytes</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"rejected oversize request: content-length=</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">length</span><span class="p">)</span>
+            <span class="n">max_chars</span> <span class="o">=</span> <span class="n">settings</span><span class="o">.</span><span class="n">max_input_chars</span>
+            <span class="k">return</span> <span class="n">error_response</span><span class="p">(</span>
+                <span class="mi">413</span><span class="p">,</span>
+                <span class="n">ErrorCode</span><span class="o">.</span><span class="n">INPUT_TOO_LARGE</span><span class="p">,</span>
+                <span class="sa">f</span><span class="s2">"request body exceeds the maximum size (</span><span class="si">{</span><span class="n">max_chars</span><span class="si">}</span><span class="s2"> characters of text)"</span><span class="p">,</span>
+                <span class="n">details</span><span class="o">=</span><span class="p">{</span><span class="s2">"max_input_chars"</span><span class="p">:</span> <span class="n">max_chars</span><span class="p">},</span>
+            <span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+</code></pre></div>
+
+<p>Two-layer enforcement, and an honest caveat (README states it too):</p>
+<ol>
+<li>This middleware reads only the <strong>declared</strong> <code>Content-Length</code> (on POSTs) and rejects
+   before any body is read or buffered — a 1 GB upload <em>declaring</em> its size never
+   touches memory.</li>
+<li>A client can omit or lie about Content-Length (chunked transfer). For those, the
+   route's <code>len(body.text)</code> check is authoritative — but starlette has already
+   buffered the whole body by then. A production hardening step: cap the body at a
+   reverse proxy/ASGI server for chunked clients. Not done here because it needs
+   deployment-specific config, and the 10k-char API limit is the product decision
+   anyway.</li>
+</ol>
+<p>The route re-checks (defence in depth): if middleware ordering ever changes, the limit
+still holds. A malformed (non-numeric) Content-Length header is deliberately <em>not</em>
+second-guessed: the guard sets <code>declared = -1</code> and lets normal handling deal with it,
+so such requests still leave the standard error path rather than a bespoke one.</p>
+<h3 id="error-handlers-four-all-producing-one-envelope">Error handlers — four, all producing one envelope</h3>
+<table>
+<thead>
+<tr>
+<th>Handler</th>
+<th>Catches</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api_error_handler</code></td>
+<td><code>ApiError</code> raised in route code</td>
+<td>its own</td>
+<td>the expected-failure path</td>
+</tr>
+<tr>
+<td><code>validation_exception_handler</code></td>
+<td><code>RequestValidationError</code> (pydantic at the boundary)</td>
+<td>422</td>
+<td>details is a list of <code>{field, message, type}</code> — pydantic's <code>input</code> (the submitted value) is dropped, so error bodies can't echo user content back</td>
+</tr>
+<tr>
+<td><code>http_exception_handler</code></td>
+<td><code>StarletteHTTPException</code> (404, 405…)</td>
+<td>its own</td>
+<td>404 → <code>not_found</code>, 405 → <code>method_not_allowed</code>, anything else → <code>http_error</code>; message is starlette's detail text</td>
+</tr>
+<tr>
+<td><code>unhandled_error_handler</code></td>
+<td>anything unexpected</td>
+<td>500</td>
+<td><strong>traceback logged server-side; client gets a generic message</strong> — internal paths and stack frames never cross the wire (asserted by <code>test_500_uses_envelope_without_leaking_internals</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><code>_configure_logging(level, fmt)</code> runs inside the factory, before any request, so the
+configured level and format apply from the very first line logged — and it guards on
+the root logger so repeated factory calls (tests) don't fight over handlers.</p>
+<h3 id="what-gets-logged-and-what-never-does">What gets logged (and what never does)</h3>
+<div class="highlight"><pre><span></span><code><span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+    <span class="s2">"analyze ok chars=</span><span class="si">%d</span><span class="s2"> analyses=</span><span class="si">%s</span><span class="s2"> processing_ms=</span><span class="si">%.2f</span><span class="s2">"</span><span class="p">,</span>
+    <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
+    <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">requested</span><span class="p">),</span>
+    <span class="n">elapsed_ms</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<p>Analysis names, character count, duration — never the text itself. The same for error
+paths: a failure logs status/code/limit but not content. That is both a privacy and a
+log-volume decision (DECISIONS #12).</p>
+<h3 id="structured-json-logs">Structured JSON logs</h3>
+<p><code>STRINGANALYSIS_LOG_FORMAT=json</code> swaps the root logger's formatter for
+<code>JsonLogFormatter</code>: one JSON object per line (<code>ts</code>, <code>level</code>, <code>logger</code>, <code>message</code>,
+plus <code>request_id</code> and <code>exception</code> when present) — machine-greppable output a log
+shipper can ingest directly. The default stays <code>text</code> so a developer's terminal
+remains human-readable. The choice is validated at startup like every other setting.</p>
+<h3 id="how-the-tools-show-up-in-this-file-fastapis-machinery-mechanically">How the tools show up in this file: FastAPI's machinery, mechanically</h3>
+<p><code>create_app()</code> builds a <em>fresh</em> <code>FastAPI</code> instance per call — the factory pattern
+means tests construct an app with test settings without touching module globals.
+The <code>@app.post</code> / <code>@app.get</code> decorators register each function in Starlette's routing
+table (path + HTTP method → handler). For a matched request, FastAPI inspects the
+handler's signature: a pydantic-typed parameter means <em>validate the JSON body</em>,
+<code>Query(...)</code> defaults mean <em>parse and coerce query parameters</em>, and <code>Depends</code> would
+mean <em>inject a shared dependency</em> (unused here — deliberately kept simple).
+<code>app.add_middleware</code> wraps the ASGI call chain: each middleware receives the request
+plus a <code>call_next</code> callable, so the size guard can run <em>before</em> any route sees the
+body — rejecting early is the entire point. <code>FileResponse</code> streams <code>index.html</code> off
+disk; <code>JSONResponse</code> serialises envelopes. <strong>The tool's job in one line:</strong> own the
+HTTP surface — routing, validation wiring, middleware ordering — so every route
+function stays a few lines of pure logic.</p>
+<h2 id="7-staticindexhtml-the-ui-for-non-developers">7. <code>static/index.html</code> — the UI for non-developers</h2>
+<blockquote>
+<p><strong>In plain words:</strong> a single page a non-developer can use — type text, pick
+counts, press a button. No build step, no framework, works offline once served.</p>
+</blockquote>
+<p>One file, no build step, no framework, no external requests (works offline once
+served). Served by FastAPI itself at <code>/</code>, so "docker compose up" is the whole
+deployment story.</p>
+<p><strong>Bootstrapping</strong> — <code>loadMeta()</code> fetches <code>/health</code> and builds the analysis checkboxes
+from <code>meta.analyses</code>, and takes <code>max_input_chars</code> for the live counter:</p>
+<div class="highlight"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">meta</span><span class="p">.</span><span class="nx">analyses</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">label</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">createElement</span><span class="p">(</span><span class="s2">"label"</span><span class="p">);</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">createElement</span><span class="p">(</span><span class="s2">"input"</span><span class="p">);</span>
+<span class="w">  </span><span class="nx">input</span><span class="p">.</span><span class="nx">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"checkbox"</span><span class="p">;</span><span class="w"> </span><span class="nx">input</span><span class="p">.</span><span class="nx">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"analysis"</span><span class="p">;</span><span class="w"> </span><span class="nx">input</span><span class="p">.</span><span class="nx">value</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">name</span><span class="p">;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">name</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">"word_count"</span><span class="p">)</span><span class="w"> </span><span class="nx">input</span><span class="p">.</span><span class="nx">checked</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span><span class="w">   </span><span class="c1">// sensible default</span>
+<span class="w">  </span><span class="nx">label</span><span class="p">.</span><span class="nx">append</span><span class="p">(</span><span class="nx">input</span><span class="p">,</span><span class="w"> </span><span class="nb">document</span><span class="p">.</span><span class="nx">createTextNode</span><span class="p">(</span><span class="s2">" "</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">name</span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/_/g</span><span class="p">,</span><span class="w"> </span><span class="s2">" "</span><span class="p">)));</span>
+<span class="w">  </span><span class="nx">analysesEl</span><span class="p">.</span><span class="nx">append</span><span class="p">(</span><span class="nx">label</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Adding an analysis server-side makes it appear in the UI with zero UI changes — the
+contract flows outward from the registry, never inward.</p>
+<p><strong>Live feedback</strong>: the counter updates on every keystroke (<code>0 / 10,000 characters</code>),
+turns red past the limit, and the Analyse button is disabled while the text is empty,
+over-limit, or nothing is selected — the user cannot submit a doomed request.</p>
+<p><strong>Rendering</strong> — <code>renderValue(value)</code> handles every result shape generically:
+numbers as strings, <code>top_words</code> arrays as styled chips (<code>word ×count</code>), objects (like
+<code>char_count</code>) as <code>key: value · key: value</code> pairs. The important security property:
+<strong>everything goes through <code>textContent</code> / <code>createTextNode</code>, never <code>innerHTML</code> with
+data</strong> — pasted text containing <code>&lt;script&gt;</code> or markup renders as inert text. The
+<code>renderResults</code> loop builds rows with DOM APIs for the same reason.</p>
+<p><strong>Errors in the UI</strong>: the fetch handler checks <code>res.ok</code>; on failure it reads the
+envelope and shows <code>err.message</code> (plus the valid-analyses list when present) in a
+<code>role="alert"</code> banner. The user never sees a raw status code or stack trace.</p>
+<p><strong>"Copy JSON"</strong> copies the last raw response (<code>JSON.stringify(lastResponse, null, 2)</code>)
+to the clipboard — for developers who use the UI but still want the machine-readable
+form. The result row shows <code>meta</code> too: <code>123 chars analysed in 0.4 ms</code>.</p>
+<h3 id="how-the-tools-show-up-in-this-file-the-browsers-apis-mechanically">How the tools show up in this file: the browser's APIs, mechanically</h3>
+<p><code>fetch()</code> is promise-based: <code>await fetch("/analyze", { method, headers, body })</code>
+resolves when the response headers arrive, and <code>.json()</code> parses the body — so the
+whole call reads as sequential code even though it's asynchronous. The page builds
+every result row with <code>document.createElement</code> + <code>element.textContent</code> +
+<code>appendChild</code>: textContent inserts a <em>text node</em>, so a pasted <code>&lt;script&gt;</code> tag stays
+an inert string forever — innerHTML would <em>parse</em> markup, which is the XSS hole the
+e2e test proves closed. "Copy JSON" is <code>JSON.stringify(lastResponse, null, 2)</code> plus
+the Clipboard API. The error branch reads <code>data.detail.message</code>, so UI failures show
+exactly the envelope the API produced. <strong>The tool's job in one line:</strong> give
+non-developers a surface, built from three plain web technologies with no framework
+to audit.</p>
+<h2 id="8-tests-what-the-72-tests-prove">8. <code>tests/</code> — what the 72 tests prove</h2>
+<blockquote>
+<p><strong>In plain words:</strong> a safety net — 68 fast tests that need no server, plus 4 that
+drive a real browser against the real page. Default runs skip the browser ones.</p>
+</blockquote>
+<p>Three files. <code>tests/test_analysis.py</code> and <code>tests/test_api.py</code> run with plain
+<code>uv run pytest tests -q</code> (no running server; the e2e marker is deselected by
+default).</p>
+<p><code>tests/test_analysis.py</code> — unit level, no HTTP:</p>
+<ul>
+<li>Every analysis function's happy path plus its edge cases (empty string, whitespace,
+  <code>"3.14"</code>, apostrophes, unicode words, tie-breaking).</li>
+<li><code>build_analyses</code> wiring: reading_time honours an injected <code>reading_wpm</code>.</li>
+<li>Registry consistency: <code>ANALYSIS_DESCRIPTIONS</code> keys == function map keys.</li>
+<li><code>TestConfigValidation</code>: <code>max_input_chars=0</code> and <code>reading_wpm=-10</code> both raise
+  <code>ValidationError</code> (the <code>gt=0</code> constraints).</li>
+</ul>
+<p><code>tests/test_api.py</code> — integration, <code>TestClient</code> against <code>create_app</code>:</p>
+<ul>
+<li>200 with all analyses; subset selection honoured in request order.</li>
+<li>Case-insensitivity (<code>WORD_COUNT</code>), whitespace tolerance, duplicate collapsing.</li>
+<li>Missing or empty param → 422 <code>validation_error</code>; unknown name → 422 with
+  <code>valid_analyses</code> <strong>and</strong> the <code>unknown</code> list in details; malformed JSON body → 422.</li>
+<li><strong>Limit enforcement</strong>: app built with <code>max_input_chars=50</code> — 51 chars → 413,
+  50 chars → 200, and the error body reports <code>max_input_chars: 50</code> (proves
+  config injection works end to end).</li>
+<li><strong>Oversized Content-Length pre-check</strong>: against the 50-char-limit app (byte bound
+  50×12+4096 = 4,696), a 5,000-byte body → 413 from the middleware — the route never
+  runs.</li>
+<li><strong>Escaped-unicode regression</strong> (post-review): 10,000 CJK characters — exactly at
+  the default limit — JSON-dumped with <code>ensure_ascii=True</code>, so the wire body exceeds
+  40 KB → <strong>200, not 413</strong>, with <code>meta.input_chars == 10_000</code>. This pins the <code>×12</code>
+  byte bound against the false-rejection bug.</li>
+<li>404 unknown path, 405 wrong method, both in envelope shape.</li>
+<li><strong>500 no-leak</strong>: the test monkeypatches <code>app.analysis.word_count</code> to raise
+  <code>RuntimeError("secret internal detail")</code> <em>before</em> <code>create_app</code> (so <code>build_analyses</code>
+  binds the broken function) and runs with <code>raise_server_exceptions=False</code> → 500
+  envelope, and the string "secret" appears nowhere in the response.</li>
+<li>Health shape and metadata correctness.</li>
+<li><strong>JSON logs</strong>: <code>JsonLogFormatter</code> emits one parseable object per line with
+  <code>request_id</code>/<code>exception</code> fields; a bad <code>LOG_FORMAT</code> value fails validation.</li>
+</ul>
+<p><code>tests/test_ui_e2e.py</code> — the browser tests (Playwright, marked <code>e2e</code>):</p>
+<ul>
+<li>A fixture starts a real uvicorn on a free port with <code>STRINGANALYSIS_MAX_INPUT_CHARS=50</code>
+  and polls <code>/health</code> until it answers — the page under test is the real one.</li>
+<li>Bootstrap: the analysis checkboxes are built from <code>/health</code>'s catalogue (five of
+  them) and the live counter shows the configured limit.</li>
+<li>Happy path: submitting text shows the results card with one labelled row per
+  selected analysis and the "N chars analysed" meta line.</li>
+<li>XSS: <code>&lt;img src=x onerror=window.__pwned=1&gt;</code> renders as inert text — no dialog, no
+  <code>window.__pwned</code>. This is the assertion that used to rest on code inspection.</li>
+<li>Limit UX: over-limit input turns the counter red and disables the button; deleting
+  back under the limit re-enables it.</li>
+</ul>
+<p>They run with <code>uv run pytest -m e2e -q</code> (needs <code>uv run playwright install chromium</code>
+once) and in the main CI job alongside lint + API tests.</p>
+<p>What is <em>not</em> covered (and why): real chunked-transfer abuse (needs a live socket —
+documented honestly in the README) and load/performance (single-user app; uvicorn
+default worker is adequate).</p>
+<h3 id="how-the-tools-show-up-in-this-file-pytest-and-playwright-mechanically">How the tools show up in this file: pytest and Playwright, mechanically</h3>
+<p><code>TestClient(app)</code> speaks the ASGI protocol <em>in-process</em> — no socket, no port,
+milliseconds per test; the <code>client</code> fixture wires it to an app built from test
+settings (<code>max_input_chars=50</code>). Fixtures are injected by parameter name, so a test
+asking for <code>client</code> gets one without constructing anything. Markers select:
+<code>pyproject.toml</code>'s <code>addopts = ["-m", "not e2e"]</code> skips browser tests by default;
+<code>uv run pytest -m e2e</code> runs only those. <code>monkeypatch.setattr</code> swaps
+<code>app.analysis.word_count</code> for a raiser mid-test — proving the 500 handler fires
+without taking the server down. In the e2e file, Playwright launches a real Chromium:
+<code>page.goto</code> / <code>page.fill</code> / <code>page.click</code> drive it like a user, and locators
+(<code>get_by_role</code>, <code>get_by_text</code>) find elements the way a person would — assertions read
+the live DOM, so they catch JS breakage that API tests structurally cannot see.
+<strong>The tools' job in one line:</strong> prove the <em>service</em> works (pytest) and prove the
+<em>page</em> works (Playwright), without either needing the other.</p>
+<h2 id="9-dockerfile-docker-composeyml-production-packaging">9. <code>Dockerfile</code> + <code>docker-compose.yml</code> — production packaging</h2>
+<div class="highlight"><pre><span></span><code><span class="c"># syntax=docker/dockerfile:1</span>
+
+<span class="k">FROM</span><span class="w"> </span><span class="s">python:3.13-slim</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+<span class="k">ENV</span><span class="w"> </span><span class="nv">UV_PROJECT_ENVIRONMENT</span><span class="o">=</span>/opt/venv<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nv">UV_LINK_MODE</span><span class="o">=</span>copy
+<span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/astral-sh/uv:0.9<span class="w"> </span>/uv<span class="w"> </span>/usr/local/bin/uv
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
+<span class="k">COPY</span><span class="w"> </span>pyproject.toml<span class="w"> </span>uv.lock<span class="w"> </span>README.md<span class="w"> </span>./
+<span class="k">RUN</span><span class="w"> </span>uv<span class="w"> </span>sync<span class="w"> </span>--frozen<span class="w"> </span>--no-install-project<span class="w">   </span>#<span class="w"> </span>dependency<span class="w"> </span>layer<span class="w"> </span><span class="o">(</span>cached<span class="o">)</span>
+<span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>.
+<span class="k">RUN</span><span class="w"> </span>uv<span class="w"> </span>sync<span class="w"> </span>--frozen<span class="w"> </span>--no-dev<span class="w"> </span>--no-editable<span class="w"> </span>#<span class="w"> </span>install<span class="w"> </span>app<span class="w"> </span>+<span class="w"> </span>deps<span class="w"> </span><span class="o">(</span>non-editable<span class="o">)</span>
+
+<span class="k">FROM</span><span class="w"> </span><span class="s">python:3.13-slim</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">runtime</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
+<span class="k">ENV</span><span class="w"> </span><span class="nv">PATH</span><span class="o">=</span><span class="s2">"/opt/venv/bin:</span><span class="nv">$PATH</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nv">PYTHONUNBUFFERED</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nv">PYTHONDONTWRITEBYTECODE</span><span class="o">=</span><span class="m">1</span>
+<span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/opt/venv<span class="w"> </span>/opt/venv
+<span class="k">COPY</span><span class="w"> </span>app<span class="w"> </span>./app
+<span class="k">COPY</span><span class="w"> </span>static<span class="w"> </span>./static
+<span class="k">COPY</span><span class="w"> </span>config<span class="w"> </span>./config
+<span class="k">RUN</span><span class="w"> </span>useradd<span class="w"> </span>--create-home<span class="w"> </span>--uid<span class="w"> </span><span class="m">10001</span><span class="w"> </span>appuser
+<span class="k">USER</span><span class="w"> </span><span class="s">appuser</span>
+<span class="k">EXPOSE</span><span class="w"> </span><span class="s">8000</span>
+<span class="k">HEALTHCHECK</span><span class="w"> </span>--interval<span class="o">=</span>30s<span class="w"> </span>--timeout<span class="o">=</span>3s<span class="w"> </span>--start-period<span class="o">=</span>5s<span class="w"> </span>--retries<span class="o">=</span><span class="m">3</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>CMD<span class="w"> </span><span class="o">[</span><span class="s2">"/opt/venv/bin/python"</span>,<span class="w"> </span><span class="s2">"-c"</span>,<span class="w"> </span><span class="s2">"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"</span><span class="o">]</span>
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"/opt/venv/bin/python"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-m"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uvicorn"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app.main:app"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--host"</span><span class="p">,</span><span class="w"> </span><span class="s2">"0.0.0.0"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"8000"</span><span class="p">]</span>
+</code></pre></div>
+
+<p>Point-by-point:</p>
+<ul>
+<li><strong>Multi-stage</strong>: build tooling (uv, the resolver, dev dependencies) never reaches
+  the runtime image; only the venv and source do.</li>
+<li><strong>Dependency layer first</strong> (<code>--frozen --no-install-project</code>): code changes re-copy
+  files but never re-resolve or re-download dependencies — fast rebuilds, and
+  <code>--frozen</code> guarantees the image matches the committed lockfile exactly.</li>
+<li><strong>Pinned tooling version</strong> (<code>uv:0.9</code>) but a floating base tag (<code>3.13-slim</code>) — an
+  accepted trade-off: patch updates flow in automatically, minor-version changes need
+  a deliberate bump. Honest limitation, recorded in DECISIONS #8. For full
+  reproducibility: digest-pinning both images.</li>
+<li><strong>Non-root</strong> (<code>uid 10001</code>): a container escape should not be root. <code>--create-home</code>
+  matters because uvicorn needs a writable HOME for some caches.</li>
+<li><strong>HEALTHCHECK without curl</strong>: the slim image has no curl/wget; the check uses
+  Python's stdlib urllib against <code>/health</code>. Docker/orchestrators get restart-on-unhealthy
+  semantics for free.</li>
+<li><code>PYTHONUNBUFFERED=1</code> so logs stream immediately; <code>PYTHONDONTWRITEBYTECODE=1</code> so the
+  read-only-ish container never tries to write <code>.pyc</code> files.</li>
+</ul>
+<p>Compose is deliberately minimal: build from the Dockerfile, publish <code>8000:8000</code>, show
+the env-override pattern (<code>STRINGANALYSIS_*</code>), <code>restart: unless-stopped</code>. Scaling out
+is a runbook concern (DECISIONS #11): <code>docker compose up --scale string-analysis=N</code>
+behind a load balancer — the app is stateless by construction, so nothing else changes.</p>
+<h3 id="how-the-tools-show-up-in-this-file-dockers-machinery-mechanically">How the tools show up in this file: Docker's machinery, mechanically</h3>
+<p>Every Dockerfile instruction produces a <em>layer</em> — a cached filesystem delta — and
+layers are reused until their inputs change. That's why <code>COPY pyproject.toml
+uv.lock ./</code> + <code>uv sync --frozen</code> come <em>before</em> <code>COPY . .</code>: editing app code never
+re-installs dependencies. It's a two-stage build: the <code>build</code> stage installs the
+virtualenv, the <code>runtime</code> stage copies only what a running service needs (app +
+venv) — smaller image, smaller attack surface. <code>USER appuser</code> drops privileges so a
+compromised container can't write as root. <code>HEALTHCHECK</code> makes Docker itself poll
+<code>/health</code> every 30s with a tiny Python probe; <code>docker-compose.yml</code> adds the port
+mapping, env passthrough, and <code>restart: unless-stopped</code>. The CI <code>docker</code> job builds
+this image and smoke-tests it from inside. <strong>The tools' job in one line:</strong> make "runs
+in production" a reproducible artifact instead of a promise.</p>
+<h2 id="10-running-it">10. Running it</h2>
+<div class="highlight"><pre><span></span><code><span class="c1"># local dev</span>
+uv<span class="w"> </span>sync
+uv<span class="w"> </span>run<span class="w"> </span>uvicorn<span class="w"> </span>app.main:app<span class="w"> </span>--reload
+
+<span class="c1"># tests / lint</span>
+uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>tests<span class="w"> </span>-q<span class="w">          </span><span class="c1"># 68 fast tests; e2e deselected by default</span>
+uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>-m<span class="w"> </span>e2e<span class="w"> </span>-q<span class="w">         </span><span class="c1"># browser tests (needs: uv run playwright install chromium)</span>
+uv<span class="w"> </span>run<span class="w"> </span>ruff<span class="w"> </span>check<span class="w"> </span>.
+
+<span class="c1"># production-shaped</span>
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>--build
+<span class="c1"># → http://localhost:8000        (UI)</span>
+<span class="c1"># → http://localhost:8000/docs   (interactive API docs)</span>
+<span class="c1"># → http://localhost:8000/health (status, version, limit, catalogue)</span>
+</code></pre></div>
+
+<h3 id="how-the-tools-show-up-in-this-section-uv-and-uvicorn-mechanically">How the tools show up in this section: uv and uvicorn, mechanically</h3>
+<p><code>uv run uvicorn app.main:app --reload</code> does three things in order: uv checks <code>.venv</code>
+against <code>uv.lock</code> (installing anything missing or out of date), then execs uvicorn
+<em>inside that environment</em>. Uvicorn binds the TCP port, parses raw HTTP into ASGI
+messages, and calls the app object — <code>app.main:app</code> means "module <code>app.main</code>,
+attribute <code>app</code>". <code>--reload</code> watches <code>.py</code> files and restarts the worker on change:
+a dev convenience the Dockerfile <code>CMD</code> deliberately omits. For the container path,
+<code>docker compose up --build</code> rebuilds the image from scratch and runs it with the
+compose settings; <code>docker compose logs -f string-analysis</code> streams the same stdout
+log lines the local console shows. <strong>The tools' job in one line:</strong> get the exact
+locked environment running the exact app object, in dev or in production.</p>
+<h2 id="11-known-limits-and-next-steps">11. Known limits and next steps</h2>
+<p>Of the original next-steps list, browser tests (Playwright e2e) and structured
+logging are done, and the CI pipeline arrived with them; a <code>/metrics</code> endpoint was
+built and then removed at the owner's request — logs-to-stdout is the observability
+story. What remains is an honest list —
+also in the README's Known limits — because knowing your own limits <em>is</em> part of the
+senior signal:</p>
+<ol>
+<li><strong>Chunked-transfer body-size cap</strong> — needs reverse-proxy/ASGI-server config; the
+   app-side limit is still enforced, just after buffering (see §6 caveat).</li>
+<li><strong>Auth/rate limiting</strong> — single-user app by scope; would be the first addition for
+   any real audience.</li>
+<li><strong>Digest pinning</strong> for full reproducibility (see §9).</li>
+<li><strong>Product features from user feedback</strong>: CSV export, saved analyses/history,
+   multi-language reading-speed assumptions, copy-per-result.</li>
+</ol>
+</main>
+</body>
+</html>

@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decision Log — String Analysis API</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0;
+  --surface: #f6f8fa; --accent: #0969da; --code-bg: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.65 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif;
+}
+.topbar {
+  position: sticky; top: 0; z-index: 10; display: flex; gap: 1rem; align-items: baseline;
+  padding: 0.7rem 1.2rem; background: var(--surface); border-bottom: 1px solid var(--border);
+  font-size: 0.95rem;
+}
+.topbar .brand { font-weight: 700; }
+.topbar a { color: var(--accent); text-decoration: none; }
+.topbar a:hover { text-decoration: underline; }
+.topbar a[aria-current="page"] { font-weight: 700; color: var(--fg); }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
+h1, h2, h3, h4 { line-height: 1.25; margin: 2rem 0 0.75rem; font-weight: 650; }
+h1 { font-size: 2rem; margin-top: 0.5rem; }
+h2 { font-size: 1.45rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+h3 { font-size: 1.15rem; }
+a { color: var(--accent); }
+p, li { max-width: 100%; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.875em;
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+pre { background: #0d1117; border: 1px solid #30363d; color: #e6edf3; border-radius: 8px;
+      padding: 0.9rem 1rem; overflow-x: auto; line-height: 1.5; }
+pre code { background: transparent; border: 0; padding: 0; font-size: 0.85rem; }
+.highlight pre { margin: 0; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95rem; }
+th, td { border: 1px solid var(--border); padding: 0.45rem 0.7rem; text-align: left;
+         vertical-align: top; }
+th { background: var(--surface); }
+tr:nth-child(even) td { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+blockquote {
+  margin: 1rem 0; padding: 0.2rem 1rem; color: var(--muted);
+  border-left: 4px solid var(--border);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d;
+    --surface: #151b23; --accent: #75b8ff; --code-bg: #151b23;
+  }
+}
+pre { line-height: 125%; }
+td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #6e7681 }
+.highlight { background: #0d1117; color: #E6EDF3 }
+.highlight .c { color: #8B949E; font-style: italic } /* Comment */
+.highlight .err { color: #F85149 } /* Error */
+.highlight .esc { color: #E6EDF3 } /* Escape */
+.highlight .g { color: #E6EDF3 } /* Generic */
+.highlight .k { color: #FF7B72 } /* Keyword */
+.highlight .l { color: #A5D6FF } /* Literal */
+.highlight .n { color: #E6EDF3 } /* Name */
+.highlight .o { color: #FF7B72; font-weight: bold } /* Operator */
+.highlight .x { color: #E6EDF3 } /* Other */
+.highlight .p { color: #E6EDF3 } /* Punctuation */
+.highlight .ch { color: #8B949E; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #8B949E; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Preproc */
+.highlight .cpf { color: #8B949E; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #8B949E; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #FFA198; background-color: #490202 } /* Generic.Deleted */
+.highlight .ge { color: #E6EDF3; font-style: italic } /* Generic.Emph */
+.highlight .ges { color: #E6EDF3; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #FFA198 } /* Generic.Error */
+.highlight .gh { color: #79C0FF; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #56D364; background-color: #0F5323 } /* Generic.Inserted */
+.highlight .go { color: #8B949E } /* Generic.Output */
+.highlight .gp { color: #8B949E } /* Generic.Prompt */
+.highlight .gs { color: #E6EDF3; font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #79C0FF } /* Generic.Subheading */
+.highlight .gt { color: #FF7B72 } /* Generic.Traceback */
+.highlight .g-Underline { color: #E6EDF3; text-decoration: underline } /* Generic.Underline */
+.highlight .kc { color: #79C0FF } /* Keyword.Constant */
+.highlight .kd { color: #FF7B72 } /* Keyword.Declaration */
+.highlight .kn { color: #FF7B72 } /* Keyword.Namespace */
+.highlight .kp { color: #79C0FF } /* Keyword.Pseudo */
+.highlight .kr { color: #FF7B72 } /* Keyword.Reserved */
+.highlight .kt { color: #FF7B72 } /* Keyword.Type */
+.highlight .ld { color: #79C0FF } /* Literal.Date */
+.highlight .m { color: #A5D6FF } /* Literal.Number */
+.highlight .s { color: #A5D6FF } /* Literal.String */
+.highlight .na { color: #E6EDF3 } /* Name.Attribute */
+.highlight .nb { color: #E6EDF3 } /* Name.Builtin */
+.highlight .nc { color: #F0883E; font-weight: bold } /* Name.Class */
+.highlight .no { color: #79C0FF; font-weight: bold } /* Name.Constant */
+.highlight .nd { color: #D2A8FF; font-weight: bold } /* Name.Decorator */
+.highlight .ni { color: #FFA657 } /* Name.Entity */
+.highlight .ne { color: #F0883E; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #D2A8FF; font-weight: bold } /* Name.Function */
+.highlight .nl { color: #79C0FF; font-weight: bold } /* Name.Label */
+.highlight .nn { color: #FF7B72 } /* Name.Namespace */
+.highlight .nx { color: #E6EDF3 } /* Name.Other */
+.highlight .py { color: #79C0FF } /* Name.Property */
+.highlight .nt { color: #7EE787 } /* Name.Tag */
+.highlight .nv { color: #79C0FF } /* Name.Variable */
+.highlight .ow { color: #FF7B72; font-weight: bold } /* Operator.Word */
+.highlight .pm { color: #E6EDF3 } /* Punctuation.Marker */
+.highlight .w { color: #6E7681 } /* Text.Whitespace */
+.highlight .mb { color: #A5D6FF } /* Literal.Number.Bin */
+.highlight .mf { color: #A5D6FF } /* Literal.Number.Float */
+.highlight .mh { color: #A5D6FF } /* Literal.Number.Hex */
+.highlight .mi { color: #A5D6FF } /* Literal.Number.Integer */
+.highlight .mo { color: #A5D6FF } /* Literal.Number.Oct */
+.highlight .sa { color: #79C0FF } /* Literal.String.Affix */
+.highlight .sb { color: #A5D6FF } /* Literal.String.Backtick */
+.highlight .sc { color: #A5D6FF } /* Literal.String.Char */
+.highlight .dl { color: #79C0FF } /* Literal.String.Delimiter */
+.highlight .sd { color: #A5D6FF } /* Literal.String.Doc */
+.highlight .s2 { color: #A5D6FF } /* Literal.String.Double */
+.highlight .se { color: #79C0FF } /* Literal.String.Escape */
+.highlight .sh { color: #79C0FF } /* Literal.String.Heredoc */
+.highlight .si { color: #A5D6FF } /* Literal.String.Interpol */
+.highlight .sx { color: #A5D6FF } /* Literal.String.Other */
+.highlight .sr { color: #79C0FF } /* Literal.String.Regex */
+.highlight .s1 { color: #A5D6FF } /* Literal.String.Single */
+.highlight .ss { color: #A5D6FF } /* Literal.String.Symbol */
+.highlight .bp { color: #E6EDF3 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #D2A8FF; font-weight: bold } /* Name.Function.Magic */
+.highlight .vc { color: #79C0FF } /* Name.Variable.Class */
+.highlight .vg { color: #79C0FF } /* Name.Variable.Global */
+.highlight .vi { color: #79C0FF } /* Name.Variable.Instance */
+.highlight .vm { color: #79C0FF } /* Name.Variable.Magic */
+.highlight .il { color: #A5D6FF } /* Literal.Number.Integer.Long */</style>
+</head>
+<body>
+<nav class="topbar"><span class="brand">String Analysis API</span><a href="decisions.html" aria-current="page">Decision Log</a> · <a href="walkthrough.html">Code Walkthrough</a> · <a href="interview_qa.html">Interview Q&A</a></nav>
+<main>
+<h1 id="decision-log">Decision log</h1>
+<p>Every architectural/design choice behind this solution, in interview-defence format:
+<strong>decision → options considered → what I chose → why → trade-off accepted → revisit trigger.</strong>
+An HTML version (with the same content, styled for reading) lives in <code>docs/decisions.html</code>.</p>
+<hr />
+<h2 id="1-web-framework">1. Web framework</h2>
+<ul>
+<li><strong>Options:</strong> FastAPI · Flask · stdlib <code>http.server</code></li>
+<li><strong>Chose:</strong> FastAPI</li>
+<li><strong>Why:</strong> auto-generated OpenAPI docs at <code>/docs</code> (directly serves "limits clearly
+  documented" and makes the meeting demo trivial); pydantic validation is declarative;
+  <code>TestClient</code> gives real HTTP integration tests without running a server; it is the
+  standard production-shaped Python stack in 2026.</li>
+<li><strong>Trade-off accepted:</strong> third-party dependency, and some "magic" (dependency
+  injection, response models) I must be able to explain. Mitigation: the analysis
+  layer is plain synchronous pure functions; route handlers are <code>async def</code> (the
+  middleware must be) but contain no awaits and never block — nothing to reason about
+  at event-loop level.</li>
+<li><strong>Revisit if:</strong> the team standardises on Flask/Django, or a hard dependency-minimal
+  requirement appears (then stdlib/Flask, at the cost of hand-rolled validation+docs).</li>
+</ul>
+<h2 id="2-users-and-assumptions-readme">2. Users and assumptions (README)</h2>
+<ul>
+<li><strong>Options:</strong> non-technical team members as UI users · developers as primary users · both</li>
+<li><strong>Chose:</strong> non-technical team members (support/ops/content) for the UI; developers/
+  automation for the API.</li>
+<li><strong>Why:</strong> the user story says "give people who aren't developers a simple way to use
+  it". The UI is therefore a paste-box + checkboxes with zero jargon; the API keeps full
+  REST purity for programmatic consumers.</li>
+<li><strong>Trade-off accepted:</strong> a generic persona can blur specifics; mitigated by stating the
+  assumption explicitly in the README (as the brief asks) and keeping the UI forgiving
+  (live char counter, plain-language errors, sensible defaults).</li>
+<li><strong>Revisit if:</strong> user feedback names a concrete power-user segment (e.g. analysts who
+  want CSV export or saved histories) — that changes the UI roadmap, not the API.</li>
+</ul>
+<h2 id="3-analysis-set">3. Analysis set</h2>
+<ul>
+<li><strong>Options considered:</strong> the 5 shipped + <code>avg_word_length</code>, <code>unique_word_ratio</code>,
+  sentiment, language detection</li>
+<li><strong>Chose:</strong> <code>word_count</code>, <code>char_count</code>, <code>sentence_count</code>, <code>reading_time</code>, <code>top_words</code></li>
+<li><strong>Why:</strong> shows range without bloat — counting, regex (<code>sentence_count</code>, <code>top_words</code>),
+  a config-driven estimate (<code>reading_time</code>). Every analysis is a pure function of the
+  text → trivially unit-testable and safe to reuse. Adding one is a single registry
+  entry; the API validates query params against that registry, so there is no second
+  list to keep in sync.</li>
+<li><strong>Trade-off accepted:</strong> no "wow" analysis (sentiment would need a model/dependency —
+  wrong for 2.5h and for a stateless service).</li>
+<li><strong>Revisit if:</strong> users ask for a specific insight (sentiment, language, PII detection) —
+  the registry pattern means each addition is ~10 lines + tests.</li>
+</ul>
+<h2 id="4-input-size-limit">4. Input size limit</h2>
+<ul>
+<li><strong>Options:</strong> 10,000 characters · 100 KB bytes · 1 MB</li>
+<li><strong>Chose:</strong> 10,000 characters, enforced in <strong>two layers</strong>:
+  1. middleware pre-check on <code>Content-Length</code> (byte bound = chars×12 + 4 KiB, sized for
+     worst-case JSON escaping) — rejects oversized bodies <em>before reading/buffering them</em>;
+  2. authoritative character check in the route — also covers chunked requests with no
+     Content-Length header.</li>
+<li><strong>Why:</strong> characters are the unit users understand ("several pages of text"); the bound
+  keeps parse time and memory predictable; the two layers show defence-in-depth thinking
+  (cheap rejection first, correctness second) and both return 413 in the error envelope.</li>
+<li><strong>Trade-off accepted:</strong> char-based limits mean byte size varies with unicode (a
+  10,000-char CJK text is ~40 KB raw, ~60 KB with <code>ensure_ascii</code> escaping); documented,
+  and the byte bound accounts for the escaped worst case (12 bytes/char) so valid input
+  is never false-rejected. The middleware only guards the Content-Length case by design
+  — chunked bodies are buffered until the authoritative route check; an edge body-size
+  cap is a named next step.</li>
+<li><strong>Revisit if:</strong> abuse patterns show memory pressure from many concurrent medium-sized
+  requests → move to a byte-based cap enforced while streaming the body.</li>
+</ul>
+<h2 id="5-query-parameter-style">5. Query-parameter style</h2>
+<ul>
+<li><strong>Options:</strong> <code>?analyses=word_count,top_words</code> (CSV) · per-analysis flags
+  (<code>?word_count=true&amp;...</code>)</li>
+<li><strong>Chose:</strong> CSV list in one <code>analyses</code> parameter.</li>
+<li><strong>Why:</strong> one documented parameter, easy to validate (unknown names rejected with the
+  valid list attached), compact for the UI, and extensible without changing the URL
+  shape. RESTfully, selection is a view concern — query params are right for it.</li>
+<li><strong>Trade-off accepted:</strong> less self-documenting per-flag in OpenAPI; mitigated with a
+  full description + example on the parameter.</li>
+<li><strong>Revisit if:</strong> analyses need per-analysis options (e.g. <code>top_words</code> with custom <em>n</em>) —
+  then either structured syntax (<code>analyses=top_words:10</code>) or typed query models.</li>
+</ul>
+<h2 id="6-error-handling">6. Error handling</h2>
+<ul>
+<li><strong>Options:</strong> one consistent JSON envelope · framework-default errors</li>
+<li><strong>Chose:</strong> envelope everywhere: <code>{"error": {"code", "message", "details?"}}</code> with
+  stable machine-readable codes (<code>validation_error</code>, <code>input_too_large</code>, <code>not_found</code>,
+  <code>method_not_allowed</code>, <code>internal_error</code>, plus an <code>http_error</code> fallback) and correct
+  HTTP statuses.</li>
+<li><strong>Why:</strong> clients (including the UI) never have to guess or parse exception text;
+  every failure path is assertable in tests; 500s log the full traceback server-side
+  and return a generic message — internals never leak (there is a test proving it).</li>
+<li><strong>Trade-off accepted:</strong> a thin mapping layer from framework exceptions (Starlette
+  HTTPException, RequestValidationError) into the envelope; <code>details</code> is loosely typed.</li>
+<li><strong>Revisit if:</strong> the API grows many consumers → RFC 9457 (problem+json) instead of a
+  bespoke envelope, for standards-based interoperability.</li>
+</ul>
+<h2 id="7-ui-approach">7. UI approach</h2>
+<ul>
+<li><strong>Options:</strong> single static HTML + vanilla JS served by the same app · separate
+  React/Vite SPA · server-rendered Jinja form POST</li>
+<li><strong>Chose:</strong> one <code>static/index.html</code>, no build step, served at <code>/</code> by the same FastAPI
+  app. Features: live char counter against the limit, analysis checkboxes, results
+  table, plain-language error banner, copy-JSON button.</li>
+<li><strong>Why:</strong> the brief says don't over-invest in styling; a buildless page is one file to
+  explain, one container to run, and zero frontend tooling risk during a live
+  presentation. Key design point: the UI bootstraps from <code>GET /health</code> — limit and
+  analysis list come from the server at load time (the pre-bootstrap placeholder in the
+  HTML is cosmetic), so the UI can never drift from the API contract.</li>
+<li><strong>Trade-off accepted:</strong> no component model/state management — irrelevant at this size.</li>
+<li><strong>Revisit if:</strong> the UI grows (histories, saved analyses, multi-user) → a real frontend
+  framework, still consuming the same REST API. The API/UI split means no rework below
+  the HTTP boundary.</li>
+</ul>
+<h2 id="8-project-structure">8. Project structure</h2>
+<ul>
+<li><strong>Options:</strong> flat <code>app/</code> package · src-layout packaging · single <code>app.py</code></li>
+<li><strong>Chose:</strong> flat package with explicit seams: <code>main.py</code> (web layer), <code>analysis.py</code>
+  (pure domain), <code>config.py</code> (settings), <code>errors.py</code> (envelope), <code>models.py</code>
+  (JSON contract), plus <code>tests/</code>, <code>static/</code>, Docker files at root.</li>
+<li><strong>Why:</strong> the layering is the story: domain functions are pure and web-free; config is
+  injected through a <code>create_app(settings)</code> factory instead of read globally, so tests
+  run the real app with a 50-char limit (no mocking of internals). Small, walkable,
+  no packaging ceremony.</li>
+<li><strong>Trade-off accepted:</strong> not importable as a library without more packaging work —
+  it's a service, not a library.</li>
+<li><strong>Revisit if:</strong> the analyses become a shared library across services → src-layout +
+  proper packaging.</li>
+</ul>
+<h2 id="9-testing-strategy">9. Testing strategy</h2>
+<ul>
+<li><strong>Options:</strong> pytest unit + integration · integration only · add Playwright e2e</li>
+<li><strong>Chose:</strong> pytest, both layers — 55 tests. Unit: every analysis function against
+  edge inputs (empty, whitespace-only, unicode, punctuation traps like <code>3.14</code>, tie
+  ordering). Integration via <code>TestClient</code>: routing, query-param rules (unknown/empty/
+  missing/duplicates/case), both size-limit layers, envelope shape on every error
+  class, health, UI serving, and no-internal-leak on 500.</li>
+<li><strong>Why:</strong> unit tests pin the <em>semantics</em> of each analysis cheaply; integration tests
+  prove the <em>HTTP contract</em> users actually see. Together they cover the brief's
+  "happy paths, edge cases, validation, size limits" with no gaps I'd be asked about.</li>
+<li><strong>Trade-off accepted:</strong> no true browser e2e in this repo — named as a next step.</li>
+<li><strong>Revisit if:</strong> UI interactions grow past a single form post → Playwright smoke test
+  in CI (the natural "what I'd do next" answer).</li>
+</ul>
+<h2 id="10-containerisation">10. Containerisation</h2>
+<ul>
+<li><strong>Options:</strong> hardened multi-stage single image · simple Dockerfile · none</li>
+<li><strong>Chose:</strong> multi-stage Dockerfile: build stage resolves deps with <code>uv sync --frozen</code>
+  from the committed lockfile (dependency layer cached; code changes don't re-resolve);
+  runtime stage on <code>python:3.13-slim</code>, non-root user (uid 10001), <code>HEALTHCHECK</code> hitting
+  <code>/health</code>, <code>PYTHONUNBUFFERED</code> for log visibility, <code>.dockerignore</code>, compose with a
+  <code>restart: unless-stopped</code> policy.</li>
+<li><strong>Why:</strong> the brief says "consider containerisation… due consideration as production".
+  This is the boring, standard production shape: small image, reproducible builds,
+  least privilege, self-healing health signals.</li>
+<li><strong>Trade-off accepted:</strong> a few more Dockerfile lines to explain (each one has a
+  one-sentence justification above); no gunicorn/multi-worker tuning — uvicorn's single
+  process is fine at this scale and I/O-bound workload; scaling = replicas.</li>
+<li><strong>Revisit if:</strong> deployment targets demand distroless/scratch images, multi-arch
+  builds, or orchestration-specific hardening (k8s probes instead of Docker
+  HEALTHCHECK — note <code>/health</code> already serves that role).</li>
+</ul>
+<h2 id="11-config-and-logging">11. Config and logging</h2>
+<ul>
+<li><strong>Options:</strong> env vars (pydantic-settings) · config file · hardcoded constants</li>
+<li><strong>Chose:</strong> env vars with <code>STRINGANALYSIS_</code> prefix and safe defaults
+  (<code>MAX_INPUT_CHARS</code>, <code>READING_WPM</code>, <code>LOG_LEVEL</code>); <code>.env</code> supported locally; stdlib
+  logging with configurable level.</li>
+<li><strong>Why:</strong> 12-factor — identical code in dev/test/prod, config changes without a
+  rebuild (the answer to "how do you bump the limit in production?"). Pydantic
+  validates/coerces at startup, so a bad value fails loudly at boot, not at 3am.
+  Logging discipline: request metadata only (char count, analyses, ms) — <strong>user text is
+  never logged</strong> (privacy by default); unexpected errors log full tracebacks
+  server-side while clients get the generic envelope.</li>
+<li><strong>Trade-off accepted:</strong> env vars are strings needing coercion; slightly less
+  discoverable than a config file — mitigated by the README table.</li>
+<li><strong>Revisit if:</strong> settings become numerous/interdependent or need per-env secrets →
+  proper config system + secrets manager (Vault/cloud), possibly with file fallback.</li>
+</ul>
+<h2 id="12-dependency-tooling">12. Dependency tooling</h2>
+<ul>
+<li><strong>Options:</strong> uv (pyproject + uv.lock) · pip + requirements.txt</li>
+<li><strong>Chose:</strong> uv, with <code>uv.lock</code> committed; ruff for lint+format; Python ≥3.12
+  (developed on 3.13).</li>
+<li><strong>Why:</strong> the lockfile makes Docker builds reproducible (<code>--frozen</code>) and fast
+  (<code>--no-install-project</code> dependency-layer caching); one tool for deps, run, lint,
+  format. <code>pyproject.toml</code> remains fully standard, so anyone can read it.</li>
+<li><strong>Trade-off accepted:</strong> interviewers may not know uv — mitigated by showing plain
+  <code>pyproject.toml</code>/<code>uv.lock</code> and the one-liner <code>uv sync</code>.</li>
+<li><strong>Revisit if:</strong> organisational standard is pip/poetry — the pyproject stays valid.</li>
+</ul>
+<hr />
+<h2 id="minor-defaults-applied-obvious-best-practice-vetoable">Minor defaults applied (obvious best practice — vetoable)</h2>
+<ul>
+<li>New git repo with small, staged commits (process visibility).</li>
+<li>Endpoints: <code>POST /analyze</code>, <code>GET /health</code>, <code>GET /</code> (UI), auto OpenAPI at <code>/docs</code>.</li>
+<li><strong>No API version prefix yet</strong> (single consumer, pre-1.0): version exposed via
+  <code>/health</code> + OpenAPI. Revisit trigger: first breaking change → <code>/v1</code> or header
+  versioning.</li>
+<li>No auth, no rate limiting, no CORS config (same-origin UI). All named as next steps
+  with reasoning (auth before exposing beyond the team; rate limiting at the edge/LB).</li>
+<li>Results keyed by analysis name; <code>meta.processing_ms</code> + <code>meta.input_chars</code> for
+  observability without storing anything.</li>
+<li><code>top_words</code> fixed at n=5; ties broken by first appearance (asserted in a test so the
+  behaviour is documented, not accidental).</li>
+<li><code>sentence_count</code> is explicitly a punctuation-based approximation (docstring + README).</li>
+<li>Docker base <code>python:3.13-slim</code> (minor tag); uv pinned to a minor tag (<code>0.9</code>) —
+  digest-pinning both images is the next step for full build reproducibility.</li>
+</ul>
+<hr />
+<h2 id="post-review-fixes-critical-review-stage-pre-interview">Post-review fixes (critical review stage, pre-interview)</h2>
+<p>A read-only critical review of the finished solution (fresh eyes on code + docs against
+the brief) found real issues; all were fixed, with tests added where behaviour changed:</p>
+<ol>
+<li><strong>Size guard false-rejected valid escaped-unicode input (HIGH).</strong> The byte bound
+   assumed raw UTF-8 (4 bytes/char), but JSON-escaping clients (Python <code>json.dumps</code>
+   default) expand non-ASCII to 6–12 bytes/char — a valid 10,000-char CJK text was
+   413'd. Fixed: bound is now <code>chars×12 + 4 KiB</code> (escape-safe worst case); the route's
+   char check remains authoritative. Regression test added (escaped CJK at exactly the
+   limit → 200).</li>
+<li><strong><code>top_words</code> mangled non-ASCII words (MED).</strong> The word regex was ASCII-only
+   (<code>[a-z0-9']+</code>), so "café" counted as "caf". Fixed: unicode-aware pattern
+   (<code>[^\W_]+(?:'[^\W_]+)*</code> — letters/digits incl. accents, apostrophes kept, no
+   underscores). Regression test added. Exactly the failure mode review is for: 55
+   tests passed because none covered unicode in <em>that</em> function.</li>
+<li><strong>README example response was wrong</strong> (<code>input_chars: 44</code>, actual 38) — an
+   interviewer running the README's own curl would catch it.</li>
+<li><strong>Config accepted nonsense</strong> (<code>max_input_chars=0</code>) despite the "fails loudly" claim
+   → <code>Field(gt=0)</code> on both numeric settings; tests added.</li>
+<li><strong>Doc overclaims corrected:</strong> "never consume server memory" (chunked bodies are
+   buffered until the route check — honest caveat + next step now stated); "UI never
+   hardcodes" (pre-bootstrap placeholder is cosmetic); "uv pinned" (minor tag, not
+   digest). Undocumented edges now documented: repeated <code>analyses</code> param (last wins),
+   punctuation-only sentence counts as 1, <code>http_error</code> fallback code added to the
+   contract.</li>
+</ol>
+<p><strong>Lesson:</strong> both substantive bugs survived a green test suite — the fix was code <em>and</em>
+the missing test class. Review isn't optional.</p>
+<h2 id="session-2-2026-12-18-ops-testing-round">Session 2 (2026-12-18): ops + testing round</h2>
+<ol start="13">
+<li><strong>Structured logging via env switch.</strong> <code>STRINGANALYSIS_LOG_FORMAT=json</code> swaps the
+    root formatter for a JSON-lines one (<code>ts</code>, <code>level</code>, <code>logger</code>, <code>message</code>,
+    <code>request_id</code>, <code>exception</code>); default stays <code>text</code> so terminals stay readable.
+    Validated as a <code>Literal</code> at startup. No structlog dependency — stdlib logging
+    covers both formats for this scale.</li>
+<li><strong>Hand-rolled Prometheus text on <code>/metrics</code>.</strong> <em>(Superseded same day — see #20.)</em>
+    ~80 lines (<code>app/metrics.py</code>)
+    instead of <code>prometheus-client</code>: one counter + one duration histogram per route,
+    buckets 5ms–5s, <code>_count</code>/<code>_sum</code> lines. Middleware registered last (outermost) so
+    the size guard's 413s are counted. Labels never carry user data — unknown paths
+    normalise to <code>route="other"</code>. Accepted limits: in-process (resets on restart, no
+    cross-replica aggregation); a multiprocess client is the step-up if deployment
+    shape changes.</li>
+<li><strong>E2E via pytest-playwright, opt-in by marker.</strong> Browser tests (<code>tests/test_ui_e2e.py</code>,
+    4 tests: bootstrap-from-/health, happy path, XSS inertness, limit UX) drive a real
+    uvicorn fixture. Marked <code>e2e</code> and deselected by default (<code>addopts = -m "not e2e"</code>)
+    so <code>pytest</code> stays server-free; CI runs them in the main <code>test</code> job (user
+    decision 2026-12-18 — one job, not a dedicated e2e job). Dev-dependency cost:
+    Playwright + ~150MB browser cache, not shipped in the image (dev group excluded).</li>
+<li><strong>CI pipeline (GitHub Actions, 2 jobs).</strong> <code>test</code>: uv sync --frozen, ruff
+    check + format --check, pytest, then chromium install + <code>pytest -m e2e</code>.
+    <code>docker</code>: build, run, poll /health, POST /analyze, assert JSON result, stop.
+    ubuntu-latest; no secrets needed.</li>
+<li><strong>Docs live in-repo under <code>docs/</code> (reversed 2026-12-18).</strong> DECISIONS.md,
+    walkthrough.md and the interview Q&amp;A are committed to <code>docs/</code> in the repo; the
+    editable sources and HTML rebuilds stay in <code>../string-analysis-notes/</code>. The
+    README deliberately carries no links to them — it stays the standalone front
+    door (assumptions, structure, known limits), while <code>docs/</code> carries the "why"
+    journal. Earlier the same day the docs lived outside the repo entirely; the
+    author then chose to ship them alongside the code without README changes.</li>
+<li><strong>Comment minimisation.</strong> Comments kept only where they carry non-obvious why
+    (regression rationale in tests, the two analysis regexes, factory ordering).
+    Dockerfile/compose/README trimmed to match.</li>
+<li><strong>Tradeoff decisions confirmed (2026-12-18, user).</strong> E2E kept and merged into
+    the main CI job. <code>LOG_FORMAT</code> default stays <code>text</code>. <code>/metrics</code> kept — not
+    required for logging (they're independent signals) but worth having as an ops
+    view; stays unauthenticated at single-container scope. The 4 regression-rationale
+    test comments stay. Docs stay out of the repo. Dockerfile stays 2-stage.
+    <em>(The <code>/metrics</code> clause was overridden later the same day — see #20. The
+    "Docs stay out of the repo" clause was reversed the same day — see #17.)</em></li>
+<li><strong><code>/metrics</code> removed; logs-to-stdout is the observability story (2026-12-18,
+    user).</strong> The metrics endpoint and collector (<code>app/metrics.py</code>, the middleware,
+    the <code>/metrics</code> route, <code>TestMetrics</code>) were built in session 2 and then deleted at
+    the owner's request: for a single-container service, one structured log line per
+    request (accepted → INFO, rejected → WARNING, user text never logged) plus
+    <code>LOG_FORMAT=json</code> for machine parsing is the whole observability surface. The
+    README gained a <strong>Logs</strong> section saying exactly where logs live in each deployment
+    shape (uvicorn console / <code>docker compose logs -f string-analysis</code> / json format).
+    Trade-off accepted: no latency histogram or request counters until real
+    multi-replica ops demand them; re-adding a prometheus client is a known, bounded
+    step-up. Test suite: 68 API + 4 e2e = 72.</li>
+</ol>
+<h3 id="21-config-profiles-dev-prod-test-2026-12-18">21 Config profiles: dev / prod / test (2026-12-18)</h3>
+<p><strong>Decision:</strong> <code>STRINGANALYSIS_PROFILE=dev|prod|test</code> selects a committed env file
+from <code>config/</code> (<code>dev.env</code>: DEBUG; <code>prod.env</code>: INFO + JSON; <code>test.env</code>: 50-char
+limit, quiet logs). Wired via pydantic-settings' <code>settings_customise_sources</code>,
+inserted between real env vars and <code>.env</code>: precedence is
+<strong>init kwargs &gt; env vars &gt; profile file &gt; <code>.env</code> &gt; defaults</strong>. An unknown profile
+raises <code>ValueError</code> at construction — fail loudly at boot, the same rule as every
+other bad setting. <code>docker-compose.yml</code> ships <code>STRINGANALYSIS_PROFILE=prod</code> as a
+literal (compose interpolates no <code>.env</code> here, and it is not a secret).
+<code>max_input_chars</code> was already env-driven (<code>STRINGANALYSIS_MAX_INPUT_CHARS</code>,
+default 10k); the profiles make per-environment values explicit and visible, and
+the UI bootstraps its character counter from <code>/health</code>, so whatever limit a
+deployment picks surfaces in the UI without a code change.
+<strong>Options considered:</strong> separate settings classes per environment (rejected:
+duplication and drift); a uvicorn <code>--profile</code> flag (rejected: settings must load
+identically for tests, scripts, and any ASGI server — an env var works everywhere);
+envsubst in compose (rejected: adds tooling for one value).
+<strong>Verification:</strong> <code>tests/test_config.py</code> — 7 tests pin defaults, each profile file,
+the precedence order, and unknown-profile rejection. Full suite 68 API tests green;
+container verified end-to-end emitting prod-profile JSON log lines.</p>
+<h3 id="22-readme-logs-section-folded-into-configuration-2026-12-18">22 README: Logs section folded into Configuration (2026-12-18)</h3>
+<p><strong>Decision:</strong> user call — the standalone <code>## Logs</code> section was removed; one
+paragraph inside <strong>Configuration</strong> now points at <code>docker compose logs -f
+string-analysis</code>, notes the container runs the prod profile (JSON logs), and that
+<code>STRINGANALYSIS_LOG_FORMAT=pretty</code> flips it for local viewing. The walkthrough §6
+keeps the full logging story.
+<strong>Trade-off:</strong> log shape per deployment shape is now one hop away instead of a
+dedicated README section; accepted for brevity.</p>
+<h2 id="how-each-decision-maps-to-code-and-tools">How each decision maps to code and tools</h2>
+<p>Cross-reference for the walkthrough (section numbers refer to <code>walkthrough.md</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Tool involved</th>
+<th>Where it lives in code</th>
+<th>Walkthrough</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 FastAPI</td>
+<td>FastAPI/Starlette — routing, ASGI</td>
+<td><code>app/main.py</code> factory + routes</td>
+<td>§6</td>
+</tr>
+<tr>
+<td>2 README assumptions</td>
+<td>git/GitHub hosting</td>
+<td><code>README.md</code></td>
+<td>§0</td>
+</tr>
+<tr>
+<td>3 Analysis set</td>
+<td>pure stdlib (<code>re</code>, <code>collections.Counter</code>)</td>
+<td><code>app/analysis.py</code> registry</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>4 Size limit</td>
+<td>pydantic-settings (<code>MAX_INPUT_CHARS</code>)</td>
+<td><code>app/config.py</code>, size-guard middleware</td>
+<td>§2, §6</td>
+</tr>
+<tr>
+<td>5 Query style</td>
+<td>CSV param validated against the analysis registry (422 lists valid names)</td>
+<td><code>app/main.py</code> <code>_parse_requested_analyses</code> + <code>ANALYSIS_DESCRIPTIONS</code></td>
+<td>§5, §6</td>
+</tr>
+<tr>
+<td>6 Error handling</td>
+<td>FastAPI exception-handler table</td>
+<td><code>app/errors.py</code>, <code>_register_error_handlers</code></td>
+<td>§4, §6</td>
+</tr>
+<tr>
+<td>7 UI approach</td>
+<td>browser DOM/fetch (no framework)</td>
+<td><code>static/index.html</code></td>
+<td>§7</td>
+</tr>
+<tr>
+<td>8 Structure</td>
+<td>layered web → domain → config</td>
+<td><code>app/</code> package layout</td>
+<td>§0</td>
+</tr>
+<tr>
+<td>9 Testing</td>
+<td>pytest fixtures/markers + Playwright</td>
+<td><code>tests/</code></td>
+<td>§8</td>
+</tr>
+<tr>
+<td>10 Containerisation</td>
+<td>Docker layers, multi-stage, HEALTHCHECK</td>
+<td><code>Dockerfile</code>, <code>docker-compose.yml</code></td>
+<td>§9</td>
+</tr>
+<tr>
+<td>11 Config/logging</td>
+<td>pydantic-settings + stdlib logging</td>
+<td><code>app/config.py</code>, <code>app/main.py</code></td>
+<td>§2, §6</td>
+</tr>
+<tr>
+<td>12 Dependency tooling</td>
+<td>uv lockfile (<code>uv sync --frozen</code>)</td>
+<td><code>uv.lock</code>, <code>pyproject.toml</code></td>
+<td>§1</td>
+</tr>
+<tr>
+<td>13 JSON logs</td>
+<td><code>logging.Formatter</code> subclass</td>
+<td><code>JsonLogFormatter</code> in <code>app/main.py</code></td>
+<td>§6</td>
+</tr>
+<tr>
+<td>14→20 Metrics removed</td>
+<td>(was stdlib-only Prometheus text)</td>
+<td>deleted; logs are the story</td>
+<td>§6, §11</td>
+</tr>
+<tr>
+<td>15 E2E marker</td>
+<td>pytest markers + Playwright chromium</td>
+<td><code>tests/test_ui_e2e.py</code>, <code>pyproject.toml</code> addopts</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>16 CI</td>
+<td>GitHub Actions runners/jobs</td>
+<td><code>.github/workflows/ci.yml</code></td>
+<td>§1</td>
+</tr>
+<tr>
+<td>17 Docs location</td>
+<td>git repo structure</td>
+<td><code>docs/</code> in-repo; sources in notes dir</td>
+<td>—</td>
+</tr>
+<tr>
+<td>18 Comment minimisation</td>
+<td>ruff format (style enforced by tool)</td>
+<td>repo-wide</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>21 Config profiles</td>
+<td>pydantic-settings <code>settings_customise_sources</code> + <code>config/*.env</code> files</td>
+<td><code>app/config.py</code>, <code>config/</code>, <code>docker-compose.yml</code>, <code>tests/test_config.py</code></td>
+<td>§2</td>
+</tr>
+<tr>
+<td>22 README Logs removal</td>
+<td>doc structure (author preference)</td>
+<td><code>README.md</code> Configuration section</td>
+<td>§0</td>
+</tr>
+</tbody>
+</table>
+</main>
+</body>
+</html>
