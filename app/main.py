@@ -1,21 +1,15 @@
-"""String Analysis API — FastAPI application.
+"""String Analysis API — app factory, routes, size guard, metrics, error handlers.
 
-Structure of this module:
-- ``create_app`` factory: builds the app with explicit config wiring, which
-  keeps every behaviour testable (tests construct apps with small settings)
-- route handlers, the input-size guard, and the error-envelope handlers
-
-The public JSON contract (pydantic schemas) lives in ``app/models.py``.
-
-Run locally:  uvicorn app.main:app --reload
-Run in prod:  uvicorn app.main:app --host 0.0.0.0 --port 8000  (see Dockerfile)
+Run locally: ``uvicorn app.main:app --reload``; in prod see the Dockerfile.
 """
 
+import json
 import logging
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.analysis import ANALYSIS_DESCRIPTIONS, build_analyses
 from app.config import Settings, get_settings
 from app.errors import ApiError, ErrorCode, error_response
+from app.metrics import MetricsCollector
 from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
@@ -37,19 +32,14 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 logger = logging.getLogger("string_analysis")
 
 
-# ---------------------------------------------------------------------------
-# Application factory
-# ---------------------------------------------------------------------------
-
-
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the FastAPI app. Config is injected, never read globally, so
-    tests can run the same code with e.g. a 50-character limit."""
+    """Build the app. Config is injected, never read globally, so tests can
+    run the same code with e.g. a 50-character limit."""
     settings = settings or get_settings()
     analyses = build_analyses(settings)
     available = sorted(ANALYSIS_DESCRIPTIONS)
 
-    _configure_logging(settings.log_level)
+    _configure_logging(settings.log_level, settings.log_format)
 
     app = FastAPI(
         title="String Analysis API",
@@ -62,6 +52,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     _register_error_handlers(app)
     _register_size_guard(app, settings)
+    metrics = MetricsCollector()
+    # registered last → outermost, so the size guard's 413s are counted too
+    _register_metrics(app, metrics)
 
     @app.post(
         "/analyze",
@@ -108,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         results = {name: analyses[name](body.text) for name in requested}
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
 
-        # Log metadata only — never the user's text (privacy by default).
+        # metadata only — user text is never logged (privacy by default)
         logger.info(
             "analyze ok chars=%d analyses=%s processing_ms=%.2f",
             len(body.text),
@@ -130,21 +123,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             analyses=available,
         )
 
+    @app.get("/metrics", include_in_schema=False)
+    def get_metrics() -> Response:
+        """Operational metrics in Prometheus text format (not public API)."""
+        return Response(
+            content=metrics.render(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        """Serve the single-page UI for non-developer users."""
         return FileResponse(STATIC_DIR / "index.html")
 
     return app
 
 
 def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
-    """Validate the comma-separated ``analyses`` query parameter.
-
-    Rules (all documented in the README): at least one analysis; unknown names
-    are rejected with the valid list attached; duplicates are collapsed, order
-    preserved; names are case-insensitive.
-    """
+    """Validate the ``analyses`` query parameter: at least one name, unknown
+    names rejected with the valid list attached, duplicates collapsed with
+    order preserved, case-insensitive."""
     names = [part.strip().lower() for part in raw.split(",") if part.strip()]
     if not names:
         raise ApiError(
@@ -165,13 +162,9 @@ def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
 
 
 def _register_size_guard(app: FastAPI, settings: Settings) -> None:
-    """Cheap first line of defence for the input-size limit.
-
-    Rejects requests whose declared Content-Length exceeds the byte bound
-    *before* the body is read or buffered — oversized requests never consume
-    server memory. The authoritative character limit is enforced in the route
-    (and works even for chunked requests without a Content-Length header).
-    """
+    """Reject bodies whose declared Content-Length exceeds the byte bound
+    *before* they are read or buffered. The route's character check remains
+    authoritative (and also covers chunked requests without that header)."""
 
     @app.middleware("http")
     async def reject_oversized_body(request: Request, call_next):
@@ -180,7 +173,7 @@ def _register_size_guard(app: FastAPI, settings: Settings) -> None:
             try:
                 declared = int(length)
             except ValueError:
-                declared = -1  # nonsense header — let normal handling deal with it
+                declared = -1  # malformed header — fall through to normal handling
             if declared > settings.max_input_bytes:
                 logger.warning("rejected oversize request: content-length=%s", length)
                 max_chars = settings.max_input_chars
@@ -191,6 +184,21 @@ def _register_size_guard(app: FastAPI, settings: Settings) -> None:
                     details={"max_input_chars": max_chars},
                 )
         return await call_next(request)
+
+
+def _register_metrics(app: FastAPI, metrics: MetricsCollector) -> None:
+    """Record every request's method/route/status and duration for /metrics.
+
+    Labels carry no user data — paths are normalised in app/metrics.py.
+    """
+
+    @app.middleware("http")
+    async def record_metrics(request: Request, call_next):
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        metrics.observe(request.method, request.url.path, response.status_code, elapsed_ms)
+        return response
 
 
 def _register_error_handlers(app: FastAPI) -> None:
@@ -224,17 +232,39 @@ def _register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_error_handler(request: Request, exc: Exception):
-        # Never leak internals to the client; full traceback stays server-side.
+        # never leak internals; the full traceback stays server-side
         logger.exception("unhandled error on %s %s", request.method, request.url.path)
         return error_response(500, ErrorCode.INTERNAL_ERROR, "internal server error")
 
 
-def _configure_logging(level: str) -> None:
-    logging.basicConfig(
-        level=getattr(logging, level.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+class JsonLogFormatter(logging.Formatter):
+    """One JSON object per line — machine-parseable logs (LOG_FORMAT=json)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(entry, ensure_ascii=False)
+
+
+def _configure_logging(level: str, fmt: str) -> None:
+    """Configure root logging once per process (first call wins)."""
+    root = logging.getLogger()
+    if root.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        JsonLogFormatter()
+        if fmt == "json"
+        else logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     )
+    root.addHandler(handler)
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))
 
 
-# ASGI entry point: uvicorn app.main:app
 app = create_app()
