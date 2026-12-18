@@ -117,8 +117,8 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 
 - **Options:** flat `app/` package · src-layout packaging · single `app.py`
 - **Chose:** flat package with explicit seams: `main.py` (web layer), `analysis.py`
-  (pure domain), `config.py` (settings), `errors.py` (envelope), plus `tests/`,
-  `static/`, Docker files at root.
+  (pure domain), `config.py` (settings), `errors.py` (envelope), `models.py`
+  (JSON contract), plus `tests/`, `static/`, Docker files at root.
 - **Why:** the layering is the story: domain functions are pure and web-free; config is
   injected through a `create_app(settings)` factory instead of read globally, so tests
   run the real app with a 50-char limit (no mocking of internals). Small, walkable,

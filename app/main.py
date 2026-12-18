@@ -1,10 +1,11 @@
 """String Analysis API — FastAPI application.
 
 Structure of this module:
-- request/response models (the public JSON contract)
 - ``create_app`` factory: builds the app with explicit config wiring, which
   keeps every behaviour testable (tests construct apps with small settings)
 - route handlers, the input-size guard, and the error-envelope handlers
+
+The public JSON contract (pydantic schemas) lives in ``app/models.py``.
 
 Run locally:  uvicorn app.main:app --reload
 Run in prod:  uvicorn app.main:app --host 0.0.0.0 --port 8000  (see Dockerfile)
@@ -13,63 +14,27 @@ Run in prod:  uvicorn app.main:app --host 0.0.0.0 --port 8000  (see Dockerfile)
 import logging
 import time
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.analysis import ANALYSIS_DESCRIPTIONS, build_analyses
 from app.config import Settings, get_settings
 from app.errors import ApiError, ErrorCode, error_response
+from app.models import (
+    AnalyzeRequest,
+    AnalyzeResponse,
+    ErrorResponse,
+    HealthResponse,
+    ResponseMeta,
+)
 
 VERSION = "1.0.0"
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 logger = logging.getLogger("string_analysis")
-
-
-# ---------------------------------------------------------------------------
-# Public JSON contract
-# ---------------------------------------------------------------------------
-
-
-class AnalyzeRequest(BaseModel):
-    """POST body: the string to analyse."""
-
-    text: str = Field(..., description="The string to analyse.")
-
-
-class ResponseMeta(BaseModel):
-    processing_ms: float = Field(description="Server-side analysis time in milliseconds.")
-    input_chars: int = Field(description="Length of the accepted input, in characters.")
-
-
-class AnalyzeResponse(BaseModel):
-    analyses: list[str] = Field(description="Analyses that were run, in request order.")
-    results: dict[str, Any] = Field(description="Results keyed by analysis name.")
-    meta: ResponseMeta
-
-
-class HealthResponse(BaseModel):
-    status: str
-    version: str
-    max_input_chars: int
-    analyses: list[str]
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    details: Any = None
-
-
-class ErrorResponse(BaseModel):
-    """The single error shape (documented so /docs shows it too)."""
-
-    error: ErrorDetail
 
 
 # ---------------------------------------------------------------------------

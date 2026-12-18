@@ -130,6 +130,7 @@ app/
   analysis.py    — pure analysis functions + registry (no web dependencies)
   config.py      — env-var settings (pydantic-settings)
   errors.py      — error envelope + ApiError exception
+  models.py      — pydantic schemas (the public JSON contract)
 static/
   index.html     — single-page UI (vanilla JS, no build step)
 tests/
