@@ -821,7 +821,12 @@ the root logger so repeated factory calls (tests) don't fight over handlers.
 ### What gets logged (and what never does)
 
 ```python
-logger.info("analyze ok chars=%d analyses=%s processing_ms=%.2f", len(body.text), ",".join(requested), elapsed_ms)
+logger.info(
+    "analyze ok chars=%d analyses=%s processing_ms=%.2f",
+    len(body.text),
+    ",".join(requested),
+    elapsed_ms,
+)
 ```
 
 Analysis names, character count, duration — never the text itself. The same for error
