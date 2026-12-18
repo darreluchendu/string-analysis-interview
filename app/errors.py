@@ -23,6 +23,9 @@ class ErrorCode:
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     INTERNAL_ERROR = "internal_error"
+    # Fallback for Starlette statuses not individually mapped (e.g. 400 from
+    # malformed chunked encoding).
+    HTTP_ERROR = "http_error"
 
 
 class ApiError(Exception):

@@ -254,7 +254,7 @@ def _register_error_handlers(app: FastAPI) -> None:
         code = {
             404: ErrorCode.NOT_FOUND,
             405: ErrorCode.METHOD_NOT_ALLOWED,
-        }.get(exc.status_code, "http_error")
+        }.get(exc.status_code, ErrorCode.HTTP_ERROR)
         return error_response(exc.status_code, code, str(exc.detail))
 
     @app.exception_handler(Exception)

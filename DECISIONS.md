@@ -53,16 +53,19 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 
 - **Options:** 10,000 characters · 100 KB bytes · 1 MB
 - **Chose:** 10,000 characters, enforced in **two layers**:
-  1. middleware pre-check on `Content-Length` (byte bound = chars×4 + 4 KiB headroom) —
-     rejects oversized bodies *before reading/buffering them*;
+  1. middleware pre-check on `Content-Length` (byte bound = chars×12 + 4 KiB, sized for
+     worst-case JSON escaping) — rejects oversized bodies *before reading/buffering them*;
   2. authoritative character check in the route — also covers chunked requests with no
      Content-Length header.
 - **Why:** characters are the unit users understand ("several pages of text"); the bound
   keeps parse time and memory predictable; the two layers show defence-in-depth thinking
   (cheap rejection first, correctness second) and both return 413 in the error envelope.
 - **Trade-off accepted:** char-based limits mean byte size varies with unicode (a
-  10,000-char CJK text is ~40 KB); documented. The middleware only guards the
-  Content-Length case by design — the route check is the backstop.
+  10,000-char CJK text is ~40 KB raw, ~60 KB with `ensure_ascii` escaping); documented,
+  and the byte bound accounts for the escaped worst case (12 bytes/char) so valid input
+  is never false-rejected. The middleware only guards the Content-Length case by design
+  — chunked bodies are buffered until the authoritative route check; an edge body-size
+  cap is a named next step.
 - **Revisit if:** abuse patterns show memory pressure from many concurrent medium-sized
   requests → move to a byte-based cap enforced while streaming the body.
 
@@ -103,8 +106,8 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 - **Why:** the brief says don't over-invest in styling; a buildless page is one file to
   explain, one container to run, and zero frontend tooling risk during a live
   presentation. Key design point: the UI bootstraps from `GET /health` — limit and
-  analysis list come from the server, so nothing is hardcoded and the UI can never
-  drift from the API contract.
+  analysis list come from the server at load time (the pre-bootstrap placeholder in the
+  HTML is cosmetic), so the UI can never drift from the API contract.
 - **Trade-off accepted:** no component model/state management — irrelevant at this size.
 - **Revisit if:** the UI grows (histories, saved analyses, multi-user) → a real frontend
   framework, still consuming the same REST API. The API/UI split means no rework below
@@ -203,4 +206,37 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 - `top_words` fixed at n=5; ties broken by first appearance (asserted in a test so the
   behaviour is documented, not accidental).
 - `sentence_count` is explicitly a punctuation-based approximation (docstring + README).
-- Docker base `python:3.13-slim`; uv version pinned in the Dockerfile.
+- Docker base `python:3.13-slim` (minor tag); uv pinned to a minor tag (`0.9`) —
+  digest-pinning both images is the next step for full build reproducibility.
+
+---
+
+## Post-review fixes (critical review stage, pre-interview)
+
+A read-only critical review of the finished solution (fresh eyes on code + docs against
+the brief) found real issues; all were fixed, with tests added where behaviour changed:
+
+1. **Size guard false-rejected valid escaped-unicode input (HIGH).** The byte bound
+   assumed raw UTF-8 (4 bytes/char), but JSON-escaping clients (Python `json.dumps`
+   default) expand non-ASCII to 6–12 bytes/char — a valid 10,000-char CJK text was
+   413'd. Fixed: bound is now `chars×12 + 4 KiB` (escape-safe worst case); the route's
+   char check remains authoritative. Regression test added (escaped CJK at exactly the
+   limit → 200).
+2. **`top_words` mangled non-ASCII words (MED).** The word regex was ASCII-only
+   (`[a-z0-9']+`), so "café" counted as "caf". Fixed: unicode-aware pattern
+   (`[^\W_]+(?:'[^\W_]+)*` — letters/digits incl. accents, apostrophes kept, no
+   underscores). Regression test added. Exactly the failure mode review is for: 55
+   tests passed because none covered unicode in *that* function.
+3. **README example response was wrong** (`input_chars: 44`, actual 38) — an
+   interviewer running the README's own curl would catch it.
+4. **Config accepted nonsense** (`max_input_chars=0`) despite the "fails loudly" claim
+   → `Field(gt=0)` on both numeric settings; tests added.
+5. **Doc overclaims corrected:** "never consume server memory" (chunked bodies are
+   buffered until the route check — honest caveat + next step now stated); "UI never
+   hardcodes" (pre-bootstrap placeholder is cosmetic); "uv pinned" (minor tag, not
+   digest). Undocumented edges now documented: repeated `analyses` param (last wins),
+   punctuation-only sentence counts as 1, `http_error` fallback code added to the
+   contract.
+
+**Lesson:** both substantive bugs survived a green test suite — the fix was code *and*
+the missing test class. Review isn't optional.

@@ -4,6 +4,8 @@ No web layer involved: each function is called directly with edge-case
 inputs (empty, whitespace-only, unicode, punctuation-heavy text).
 """
 
+import pytest
+
 from app.analysis import (
     ANALYSIS_DESCRIPTIONS,
     build_analyses,
@@ -104,6 +106,12 @@ class TestTopWords:
     def test_apostrophes_preserved(self):
         assert top_words("don't don't") == [{"word": "don't", "count": 2}]
 
+    def test_unicode_words_not_mangled(self):
+        # regression: the old ASCII-only regex truncated "café" to "caf"
+        result = top_words("café CAFÉ thé tea")
+        assert {"word": "café", "count": 2} in result
+        assert {"word": "thé", "count": 1} in result
+
     def test_fewer_words_than_n(self):
         assert top_words("one two") == [
             {"word": "one", "count": 1},
@@ -120,6 +128,17 @@ class TestTopWords:
 
     def test_n_limits_results(self):
         assert len(top_words("a b c d e f g", n=3)) == 3
+
+
+class TestConfigValidation:
+    def test_nonsense_values_fail_loudly_at_startup(self):
+        # README claims bad config fails loudly — gt=0 constraints make it true.
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            Settings(max_input_chars=0)
+        with pytest.raises(ValidationError):
+            Settings(reading_wpm=-10)
 
 
 class TestBuildAnalyses:

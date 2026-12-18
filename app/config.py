@@ -8,6 +8,7 @@ can supply values; in production the orchestrator injects real env vars.
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,25 +23,28 @@ class Settings(BaseSettings):
     )
 
     # Maximum accepted input length, in characters. Enforced with HTTP 413
-    # (see app/main.py: content-length pre-check + pydantic backstop).
-    max_input_chars: int = 10_000
+    # (see app/main.py: content-length pre-check + route char check).
+    # gt=0 so a nonsense value fails loudly at startup, not at runtime.
+    max_input_chars: int = Field(10_000, gt=0)
 
     # Words-per-minute assumption used by the reading_time analysis.
-    reading_wpm: int = 220
+    reading_wpm: int = Field(220, gt=0)
 
     # Python logging level name (DEBUG/INFO/WARNING/ERROR).
     log_level: str = "INFO"
 
     @property
     def max_input_bytes(self) -> int:
-        """Upper bound for the raw request body, in bytes.
+        r"""Upper bound for the raw request body, in bytes.
 
-        10,000 characters occupy at most 40,000 bytes in UTF-8 (4 bytes per
-        character worst case), plus headroom for the JSON envelope. This is
-        the cheap pre-check applied *before* any body is read, so oversized
-        requests are rejected without being buffered.
+        Must accommodate the worst case of JSON escaping: clients that escape
+        non-ASCII (Python's ``json.dumps`` default) expand each character to
+        ``\uXXXX`` (6 bytes) or a surrogate pair (12 bytes). Hence 12 bytes
+        per character plus headroom for the envelope. The route's character
+        check remains the authoritative limit; this pre-check only rejects
+        bodies that could never contain acceptable text, before reading them.
         """
-        return self.max_input_chars * 4 + 4096
+        return self.max_input_chars * 12 + 4096
 
 
 @lru_cache

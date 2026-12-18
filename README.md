@@ -38,7 +38,8 @@ docker compose up --build                # http://localhost:8000
 
 - **Body:** `{"text": "..."}` — maximum **10,000 characters** (HTTP `413` when exceeded).
 - **Query:** `analyses` = comma-separated list, at least one, from the catalogue below.
-  Case-insensitive; duplicates collapsed; order preserved.
+  Case-insensitive; duplicates collapsed; order preserved. Repeating the parameter
+  itself (`?analyses=a&analyses=b`) is malformed input — the last occurrence wins.
 
 ```bash
 curl -s -X POST "http://127.0.0.1:8000/analyze?analyses=word_count,top_words" \
@@ -53,7 +54,7 @@ curl -s -X POST "http://127.0.0.1:8000/analyze?analyses=word_count,top_words" \
     "word_count": 9,
     "top_words": [{"word": "the", "count": 3}, {"word": "cat", "count": 2}]
   },
-  "meta": {"processing_ms": 0.12, "input_chars": 44}
+  "meta": {"processing_ms": 0.12, "input_chars": 38}
 }
 ```
 
@@ -70,13 +71,15 @@ Every failure returns the **same envelope** (clients never parse exceptions):
 | 413 | `input_too_large` | input exceeds the documented limit |
 | 422 | `validation_error` | bad/missing body or query params (details list valid analyses) |
 | 500 | `internal_error` | unexpected bug — internals logged server-side, never returned |
+| other | `http_error` | catch-all for Starlette statuses not individually mapped |
 
 ### `GET /health`
 
 `{"status": "ok", "version": "1.0.0", "max_input_chars": 10000, "analyses": [...]}`
 
 Used by the Docker `HEALTHCHECK` and by the UI at load time — the single source of
-truth for the limit and the analysis catalogue, so the UI never hardcodes them.
+truth for the limit and the analysis catalogue (the UI's pre-bootstrap placeholder is
+cosmetic; real values come from here).
 
 ### `GET /`
 
@@ -88,17 +91,22 @@ Serves the web UI.
 |---|---|---|
 | `word_count` | int | whitespace-separated tokens |
 | `char_count` | `{total, excluding_whitespace}` | |
-| `sentence_count` | int | punctuation-based approximation: `3.14` is not a sentence end; non-empty text without a terminator counts as 1 |
+| `sentence_count` | int | punctuation-based approximation: `3.14` is not a sentence end; non-empty text without a terminator counts as 1 (even punctuation-only) |
 | `reading_time` | `{minutes, words, wpm}` | default 220 wpm, configurable |
-| `top_words` | `[{word, count}]` | top 5, case-insensitive, ties broken by first appearance |
+| `top_words` | `[{word, count}]` | top 5, case-insensitive, unicode-aware, ties broken by first appearance |
 
 ## Input size limit — documented and enforced in two layers
 
 1. **Content-Length pre-check (middleware):** requests declaring a body over the byte
-   bound (`chars × 4 + 4 KiB` JSON headroom) are rejected *before the body is read or
-   buffered* — oversized requests never consume server memory.
+   bound (`chars × 12 + 4 KiB` — worst-case JSON escaping is 12 bytes/char) are
+   rejected *before the body is read or buffered*.
 2. **Character check (route):** the authoritative limit, applied to the parsed text;
-   also covers chunked requests that carry no Content-Length header.
+   also covers chunked requests that carry no Content-Length header. Those bypass the
+   pre-check and are buffered up to this point — capping them at the edge (a proxy
+   body-size limit) is a named next step.
+
+The bound is escape-safe: valid input at exactly the limit is never false-rejected,
+even when the client JSON-escapes non-ASCII (`\uXXXX`).
 
 Both return `413` in the standard error envelope. The limit itself is config
 (`STRINGANALYSIS_MAX_INPUT_CHARS`) and appears in `/docs`, `/health`, and the README.

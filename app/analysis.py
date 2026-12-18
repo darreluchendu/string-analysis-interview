@@ -15,8 +15,9 @@ from typing import Any
 
 from app.config import Settings
 
-# A "word" for top_words: letters, digits and apostrophes (so "don't" survives).
-_WORD_RE = re.compile(r"[a-z0-9']+")
+# A "word" for top_words: runs of unicode letters/digits optionally joined by
+# apostrophes (so "don't" survives as one token); underscores excluded.
+_WORD_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 
 # A sentence end: one or more of . ! ? followed by whitespace or end-of-string.
 # The lookahead means "3.14" does not count as a sentence end.

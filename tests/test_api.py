@@ -5,6 +5,8 @@ the size limit, and the error envelope. Apps are built with explicit Settings
 so the size limit can be tested without shipping 10KB bodies everywhere.
 """
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -119,13 +121,27 @@ class TestSizeLimit:
         assert res.status_code == 200
 
     def test_oversized_body_rejected_before_routing(self, small_client):
-        # max_input_bytes for a 50-char limit is 50*4+4096 = 4296.
+        # max_input_bytes for a 50-char limit is 50*12+4096 = 4696.
         # A body above that must be rejected by the content-length guard,
         # i.e. without the route ever running.
         huge = "y" * 5000
         res = post_analyze(small_client, huge)
         assert res.status_code == 413
         assert res.json()["error"]["code"] == "input_too_large"
+
+    def test_escaped_unicode_at_exactly_the_limit_is_accepted(self, client):
+        # regression: json.dumps escapes non-ASCII (\uXXXX = 6-12 bytes/char),
+        # so the byte bound must survive escaped input at the documented limit.
+        text = "你" * 10_000  # exactly at the default limit
+        body = json.dumps({"text": text})  # ensure_ascii=True default
+        assert len(body) > 40_000  # the escape expansion this test exists for
+        res = client.post(
+            "/analyze?analyses=word_count",
+            content=body,
+            headers={"Content-Type": "application/json"},
+        )
+        assert res.status_code == 200
+        assert res.json()["meta"]["input_chars"] == 10_000
 
     def test_default_limit_documented_in_health(self, client):
         res = client.get("/health")
