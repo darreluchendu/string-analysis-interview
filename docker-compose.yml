@@ -1,0 +1,11 @@
+services:
+  string-analysis:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Override any setting without rebuilding (12-factor):
+      # STRINGANALYSIS_MAX_INPUT_CHARS: "20000"
+      # STRINGANALYSIS_LOG_LEVEL: "DEBUG"
+      STRINGANALYSIS_LOG_LEVEL: "INFO"
+    restart: unless-stopped
