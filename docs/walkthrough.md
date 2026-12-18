@@ -11,9 +11,9 @@ after implementation; the two substantive bugs it found (escaped-unicode
 false-rejection, ASCII-only `top_words`) are fixed here with regression tests — the
 story is in `DECISIONS.md` → "Post-review fixes".
 
-> **Where these docs live:** this walkthrough, `DECISIONS.md` and the generated HTML
-> pages sit in `string-analysis-notes/`, *outside* the repository — the repo itself
-> stays a standalone project with a concise README.
+> **Where these docs live:** readable copies of this walkthrough, `DECISIONS.md` and
+> the generated HTML pages ship in the repo under `docs/`; the editable sources and
+> the HTML build script live in `../string-analysis-notes/`.
 
 ## 0. The big picture
 

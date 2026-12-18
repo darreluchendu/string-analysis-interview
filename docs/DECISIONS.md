@@ -134,7 +134,8 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 ## 9. Testing strategy
 
 - **Options:** pytest unit + integration · integration only · add Playwright e2e
-- **Chose:** pytest, both layers — 55 tests. Unit: every analysis function against
+- **Chose:** pytest, both layers — 55 tests at the time *(suite later grew to
+  68 API + 4 e2e — see #15, #20)*. Unit: every analysis function against
   edge inputs (empty, whitespace-only, unicode, punctuation traps like `3.14`, tie
   ordering). Integration via `TestClient`: routing, query-param rules (unknown/empty/
   missing/duplicates/case), both size-limit layers, envelope shape on every error
@@ -142,9 +143,10 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 - **Why:** unit tests pin the *semantics* of each analysis cheaply; integration tests
   prove the *HTTP contract* users actually see. Together they cover the brief's
   "happy paths, edge cases, validation, size limits" with no gaps I'd be asked about.
-- **Trade-off accepted:** no true browser e2e in this repo — named as a next step.
+- **Trade-off accepted (superseded same day — see #15):** no true browser e2e in this
+  repo — named as a next step; since built (4 Playwright tests, run in CI).
 - **Revisit if:** UI interactions grow past a single form post → Playwright smoke test
-  in CI (the natural "what I'd do next" answer).
+  in CI (the natural "what I'd do next" answer). *(Landed in session 2 — see #15.)*
 
 ## 10. Containerisation
 
@@ -215,6 +217,9 @@ An HTML version (with the same content, styled for reading) lives in `docs/decis
 ---
 
 ## Post-review fixes (critical review stage, pre-interview)
+
+*(Numbering: this list has its own 1–5; the running log resumes at 13 in Session 2,
+continuing from decision 12.)*
 
 A read-only critical review of the finished solution (fresh eyes on code + docs against
 the brief) found real issues; all were fixed, with tests added where behaviour changed:
@@ -320,15 +325,16 @@ envsubst in compose (rejected: adds tooling for one value).
 the precedence order, and unknown-profile rejection. Full suite 68 API tests green;
 container verified end-to-end emitting prod-profile JSON log lines.
 
-### 22 README: Logs section folded into Configuration (2026-12-18)
+### 22 README: Logs section folded into Configuration (2026-12-18, revised same day)
 
-**Decision:** user call — the standalone `## Logs` section was removed; one
-paragraph inside **Configuration** now points at `docker compose logs -f
-string-analysis`, notes the container runs the prod profile (JSON logs), and that
-`STRINGANALYSIS_LOG_FORMAT=pretty` flips it for local viewing. The walkthrough §6
-keeps the full logging story.
-**Trade-off:** log shape per deployment shape is now one hop away instead of a
-dedicated README section; accepted for brevity.
+**Decision:** user call — the standalone `## Logs` section was removed; **Configuration**
+keeps a single paragraph (logs go to stdout only; user text is never logged). The full
+logging story stays in the walkthrough (§6).
+**Correction:** an earlier draft of this entry told readers to set
+`STRINGANALYSIS_LOG_FORMAT=pretty` to flip JSON logs for local viewing — that value
+never landed; the accepted values are `text` and `json` (`app/config.py`).
+**Trade-off:** log-shape details per deployment are one hop away instead of a dedicated
+README section; accepted for brevity.
 
 ## How each decision maps to code and tools
 
