@@ -4,7 +4,7 @@ import pytest
 
 from app.config import Settings
 
-_ENV_NAMES = ("MAX_INPUT_CHARS", "READING_WPM", "LOG_LEVEL", "LOG_FORMAT")
+_ENV_NAMES = ("MAX_INPUT_CHARS", "READING_WPM")
 
 
 @pytest.fixture
@@ -20,29 +20,12 @@ def clean_env(monkeypatch, tmp_path):
 def test_defaults_without_profile(clean_env):
     settings = Settings()
     assert settings.max_input_chars == 10_000
-    assert settings.log_level == "INFO"
-    assert settings.log_format == "text"
-
-
-def test_dev_profile(clean_env):
-    clean_env.setenv("STRINGANALYSIS_PROFILE", "dev")
-    settings = Settings()
-    assert settings.log_level == "DEBUG"
-    assert settings.max_input_chars == 10_000
-
-
-def test_prod_profile_switches_logs_to_json(clean_env):
-    clean_env.setenv("STRINGANALYSIS_PROFILE", "prod")
-    settings = Settings()
-    assert settings.log_format == "json"
-    assert settings.log_level == "INFO"
 
 
 def test_test_profile_keeps_limits_tiny(clean_env):
     clean_env.setenv("STRINGANALYSIS_PROFILE", "test")
     settings = Settings()
     assert settings.max_input_chars == 50
-    assert settings.log_level == "WARNING"
 
 
 def test_real_env_beats_profile_file(clean_env):

@@ -180,11 +180,17 @@ $("form").addEventListener("submit", async (event) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: textEl.value }),
     });
-    const data = await res.json();
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (error) {
+      if (res.ok) throw error;
+    }
     if (!res.ok) {
-      const err = data && data.error ? data.error : {};
-      let msg = err.message || `Request failed (HTTP ${res.status})`;
-      if (err.details && err.details.valid_analyses) msg += ` — valid: ${err.details.valid_analyses.join(", ")}`;
+      const detail = data && data.detail;
+      const msg = Array.isArray(detail)
+        ? detail.map((item) => item.msg).join("; ")
+        : detail || `Request failed (HTTP ${res.status})`;
       showError(msg);
       resultsCard.hidden = true;
       return;

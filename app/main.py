@@ -1,26 +1,20 @@
-"""String Analysis API — app factory, routes, size guard, error handlers.
+"""String Analysis API — app factory and routes.
 
 Run locally: ``uvicorn app.main:app --reload``; in prod see the Dockerfile.
 """
 
-import json
 import logging
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
-from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.analysis import ANALYSIS_DESCRIPTIONS, build_analyses
 from app.config import Settings, get_settings
-from app.errors import ApiError, ErrorCode, error_response
 from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
-    ErrorResponse,
     HealthResponse,
     ResponseMeta,
 )
@@ -38,8 +32,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     analyses = build_analyses(settings)
     available = sorted(ANALYSIS_DESCRIPTIONS)
 
-    _configure_logging(settings.log_level, settings.log_format)
-
     app = FastAPI(
         title="String Analysis API",
         version=VERSION,
@@ -49,22 +41,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
     )
 
-    _register_error_handlers(app)
-    _register_size_guard(app, settings)
-
     @app.post(
         "/analyze",
         response_model=AnalyzeResponse,
-        responses={
-            413: {
-                "model": ErrorResponse,
-                "description": "Input exceeds the documented maximum size.",
-            },
-            422: {
-                "model": ErrorResponse,
-                "description": "Invalid or missing body/query parameters.",
-            },
-        },
         summary="Analyse a string",
     )
     async def analyze(
@@ -81,14 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
     ) -> AnalyzeResponse:
         if len(body.text) > settings.max_input_chars:
-            raise ApiError(
-                413,
-                ErrorCode.INPUT_TOO_LARGE,
-                f"input exceeds the maximum of {settings.max_input_chars} characters",
-                details={
-                    "max_input_chars": settings.max_input_chars,
-                    "received_chars": len(body.text),
-                },
+            raise HTTPException(
+                status_code=413,
+                detail=f"Input exceeds the {settings.max_input_chars}-character limit.",
             )
 
         requested = _parse_requested_analyses(analyses_param, available)
@@ -127,117 +101,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
-    """Validate the ``analyses`` query parameter: at least one name, unknown
-    names rejected with the valid list attached, duplicates collapsed with
-    order preserved, case-insensitive."""
+    """Validate names; collapse duplicates while preserving order."""
     names = [part.strip().lower() for part in raw.split(",") if part.strip()]
     if not names:
-        raise ApiError(
-            422,
-            ErrorCode.VALIDATION_ERROR,
-            "no analyses requested; provide at least one via the 'analyses' query parameter",
-            details={"valid_analyses": available},
+        raise HTTPException(
+            status_code=422,
+            detail="Select at least one analysis.",
         )
     unknown = [name for name in names if name not in available]
     if unknown:
-        raise ApiError(
-            422,
-            ErrorCode.VALIDATION_ERROR,
-            f"unknown analyses: {', '.join(unknown)}",
-            details={"valid_analyses": available, "unknown": unknown},
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unknown analyses: {', '.join(unknown)}. Valid analyses: {', '.join(available)}."
+            ),
         )
     return list(dict.fromkeys(names))
-
-
-def _register_size_guard(app: FastAPI, settings: Settings) -> None:
-    """Reject bodies whose declared Content-Length exceeds the byte bound
-    *before* they are read or buffered. The route's character check remains
-    authoritative (and also covers chunked requests without that header)."""
-
-    @app.middleware("http")
-    async def reject_oversized_body(request: Request, call_next):
-        length = request.headers.get("content-length")
-        if request.method == "POST" and length is not None:
-            try:
-                declared = int(length)
-            except ValueError:
-                declared = -1  # malformed header — fall through to normal handling
-            if declared > settings.max_input_bytes:
-                logger.warning("rejected oversize request: content-length=%s", length)
-                max_chars = settings.max_input_chars
-                return error_response(
-                    413,
-                    ErrorCode.INPUT_TOO_LARGE,
-                    f"request body exceeds the maximum size ({max_chars} characters of text)",
-                    details={"max_input_chars": max_chars},
-                )
-        return await call_next(request)
-
-
-def _register_error_handlers(app: FastAPI) -> None:
-    """One shape for every failure, so clients never parse exceptions."""
-
-    @app.exception_handler(ApiError)
-    async def api_error_handler(request: Request, exc: ApiError):
-        return error_response(exc.status_code, exc.code, exc.message, exc.details)
-
-    @app.exception_handler(RequestValidationError)
-    async def validation_error_handler(request: Request, exc: RequestValidationError):
-        details = [
-            {
-                "field": ".".join(str(part) for part in err["loc"]),
-                "message": err["msg"],
-                "type": err["type"],
-            }
-            for err in exc.errors()
-        ]
-        return error_response(
-            422, ErrorCode.VALIDATION_ERROR, "request failed validation", details=details
-        )
-
-    @app.exception_handler(StarletteHTTPException)
-    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-        code = {
-            404: ErrorCode.NOT_FOUND,
-            405: ErrorCode.METHOD_NOT_ALLOWED,
-        }.get(exc.status_code, ErrorCode.HTTP_ERROR)
-        return error_response(exc.status_code, code, str(exc.detail))
-
-    @app.exception_handler(Exception)
-    async def unhandled_error_handler(request: Request, exc: Exception):
-        # never leak internals; the full traceback stays server-side
-        logger.exception("unhandled error on %s %s", request.method, request.url.path)
-        return error_response(500, ErrorCode.INTERNAL_ERROR, "internal server error")
-
-
-class JsonLogFormatter(logging.Formatter):
-    """One JSON object per line — machine-parseable logs (LOG_FORMAT=json)."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        entry = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(entry, ensure_ascii=False)
-
-
-def _configure_logging(level: str, fmt: str) -> None:
-    """Configure root logging once per process (first call wins)."""
-    root = logging.getLogger()
-    if root.handlers:
-        return
-    handler = logging.StreamHandler()
-    handler.setFormatter(
-        JsonLogFormatter()
-        if fmt == "json"
-        else logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    )
-    root.addHandler(handler)
-    root.setLevel(getattr(logging, level.upper(), logging.INFO))
 
 
 app = create_app()

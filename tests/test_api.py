@@ -1,15 +1,12 @@
 """Integration tests for the HTTP API (routing, validation, size limit, errors)."""
 
 import json
-import logging
-import sys
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from app.config import Settings
-from app.main import JsonLogFormatter, create_app
+from app.main import create_app
 
 
 @pytest.fixture
@@ -89,45 +86,32 @@ class TestQueryParameterHandling:
     def test_unknown_analysis_rejected_with_valid_list(self, client):
         res = post_analyze(client, "hi", "word_count,fake_analysis")
         assert res.status_code == 422
-        error = res.json()["error"]
-        assert error["code"] == "validation_error"
-        assert "fake_analysis" in error["message"]
-        assert "word_count" in error["details"]["valid_analyses"]
+        assert "fake_analysis" in res.json()["detail"]
+        assert "word_count" in res.json()["detail"]
 
     def test_empty_analyses_param_rejected(self, client):
         res = client.post("/analyze?analyses=", json={"text": "hi"})
         assert res.status_code == 422
-        assert res.json()["error"]["code"] == "validation_error"
+        assert res.json()["detail"] == "Select at least one analysis."
 
     def test_missing_analyses_param_rejected(self, client):
         res = client.post("/analyze", json={"text": "hi"})
         assert res.status_code == 422
-        assert res.json()["error"]["code"] == "validation_error"
+        assert isinstance(res.json()["detail"], list)
 
 
 class TestSizeLimit:
-    def test_over_limit_returns_413_envelope(self, small_client):
+    def test_over_limit_returns_413(self, small_client):
         res = post_analyze(small_client, "x" * 51)
         assert res.status_code == 413
-        error = res.json()["error"]
-        assert error["code"] == "input_too_large"
-        assert error["details"]["max_input_chars"] == 50
-        assert error["details"]["received_chars"] == 51
+        assert res.json()["detail"] == "Input exceeds the 50-character limit."
 
     def test_exactly_at_limit_is_accepted(self, small_client):
         res = post_analyze(small_client, "x" * 50)
         assert res.status_code == 200
 
-    def test_oversized_body_rejected_before_routing(self, small_client):
-        # 50 chars -> bound 50*12+4096=4696; the guard must reject before the route runs.
-        huge = "y" * 5000
-        res = post_analyze(small_client, huge)
-        assert res.status_code == 413
-        assert res.json()["error"]["code"] == "input_too_large"
-
     def test_escaped_unicode_at_exactly_the_limit_is_accepted(self, client):
-        # regression: json.dumps escapes non-ASCII (\uXXXX = 6-12 bytes/char),
-        # so the byte bound must survive escaped input at the documented limit.
+        # JSON escapes non-ASCII, then FastAPI decodes it before the route checks length.
         text = "你" * 10_000  # exactly at the default limit
         body = json.dumps({"text": text})  # ensure_ascii=True default
         assert len(body) > 40_000  # the escape expansion this test exists for
@@ -149,14 +133,12 @@ class TestBodyValidation:
     def test_missing_text_field(self, client):
         res = client.post("/analyze?analyses=word_count", json={})
         assert res.status_code == 422
-        error = res.json()["error"]
-        assert error["code"] == "validation_error"
-        assert any("text" in detail["field"] for detail in error["details"])
+        assert any("text" in detail["loc"] for detail in res.json()["detail"])
 
     def test_text_wrong_type(self, client):
         res = client.post("/analyze?analyses=word_count", json={"text": 123})
         assert res.status_code == 422
-        assert res.json()["error"]["code"] == "validation_error"
+        assert isinstance(res.json()["detail"], list)
 
     def test_malformed_json(self, client):
         res = client.post(
@@ -165,30 +147,7 @@ class TestBodyValidation:
             headers={"Content-Type": "application/json"},
         )
         assert res.status_code == 422
-        assert res.json()["error"]["code"] == "validation_error"
-
-
-class TestErrorEnvelope:
-    def test_every_error_has_the_same_shape(self, client):
-        for res in (
-            client.post("/analyze?analyses=word_count", json={}),  # 422
-            post_analyze(client, "hi", "nope"),  # 422
-            client.get("/nope"),  # 404
-            client.put("/analyze?analyses=word_count"),  # 405
-        ):
-            body = res.json()
-            assert set(body) == {"error"}, f"unexpected shape for {res.status_code}"
-            assert {"code", "message"} <= set(body["error"])
-
-    def test_unknown_route_is_404_envelope(self, client):
-        res = client.get("/nope")
-        assert res.status_code == 404
-        assert res.json()["error"]["code"] == "not_found"
-
-    def test_wrong_method_is_405_envelope(self, client):
-        res = client.put("/analyze?analyses=word_count")
-        assert res.status_code == 405
-        assert res.json()["error"]["code"] == "method_not_allowed"
+        assert isinstance(res.json()["detail"], list)
 
 
 class TestHealth:
@@ -204,52 +163,3 @@ class TestHealth:
         res = client.get("/")
         assert res.status_code == 200
         assert "String Analysis" in res.text
-
-
-class TestUnhandledErrors:
-    def test_500_uses_envelope_without_leaking_internals(self, monkeypatch):
-        # Patched before create_app so build_analyses binds the broken function;
-        # proves the generic handler keeps internals server-side.
-        def boom(text):
-            raise RuntimeError("secret internal detail")
-
-        monkeypatch.setattr("app.analysis.word_count", boom)
-        app = create_app(Settings())
-        test_client = TestClient(app, raise_server_exceptions=False)
-        res = test_client.post("/analyze?analyses=word_count", json={"text": "hi"})
-        assert res.status_code == 500
-        error = res.json()["error"]
-        assert error["code"] == "internal_error"
-        assert "secret" not in res.text
-
-
-class TestLogFormat:
-    def test_json_formatter_emits_one_json_object(self):
-        record = logging.LogRecord(
-            name="string_analysis",
-            level=logging.INFO,
-            pathname=__file__,
-            lineno=1,
-            msg="analyze ok chars=%d",
-            args=(7,),
-            exc_info=None,
-        )
-        entry = json.loads(JsonLogFormatter().format(record))
-        assert entry["level"] == "INFO"
-        assert entry["logger"] == "string_analysis"
-        assert entry["message"] == "analyze ok chars=7"
-        assert "timestamp" in entry
-
-    def test_json_formatter_includes_exception(self):
-        try:
-            raise ValueError("boom")
-        except ValueError:
-            exc_info = sys.exc_info()
-        record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed", None, exc_info)
-        entry = json.loads(JsonLogFormatter().format(record))
-        assert "ValueError: boom" in entry["exception"]
-
-    def test_log_format_setting_is_validated(self):
-        assert Settings(log_format="json").log_format == "json"
-        with pytest.raises(ValidationError):
-            Settings(log_format="yaml")

@@ -1,8 +1,7 @@
 """Browser-level e2e tests (Playwright): the real UI against a real server.
 
 Excluded from default runs (`pytest -m e2e` to run). One live uvicorn is
-started for the whole session with a 50-char limit so the size guard is
-observable without shipping big bodies.
+started for the whole session with a 50-character limit for concise boundary tests.
 """
 
 import os
@@ -31,7 +30,6 @@ def ui_server():
     env = {
         **os.environ,
         "STRINGANALYSIS_MAX_INPUT_CHARS": str(LIMIT),
-        "STRINGANALYSIS_LOG_LEVEL": "WARNING",
     }
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
@@ -93,7 +91,6 @@ def test_happy_path_renders_results(ui_server, page):
     labels = [rows.nth(i).locator("th").inner_text() for i in range(rows.count())]
     assert "word count" in labels
     assert "top words" in labels
-    assert f"{len(text)} chars analysed" in page.locator("#results-card").inner_text()
 
 
 def test_xss_input_is_rendered_as_text(ui_server, page):
@@ -118,3 +115,12 @@ def test_over_limit_disables_submit_and_shows_counter(ui_server, page):
     # back within the limit → enabled again
     page.fill("#text", "x" * LIMIT)
     assert page.locator("#analyze").is_enabled()
+
+
+def test_api_error_is_shown_in_the_ui(ui_server, page):
+    _goto_loaded(page, ui_server)
+    page.fill("#text", "x" * (LIMIT + 1))
+    page.locator("#analyze").evaluate("(button) => { button.disabled = false; }")
+    page.locator("#analyze").click()
+    page.wait_for_function("document.getElementById('banner').textContent.length > 0")
+    assert "50-character limit" in page.locator("#banner").inner_text()

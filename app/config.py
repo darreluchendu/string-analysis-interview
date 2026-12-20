@@ -4,7 +4,6 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import (
@@ -30,8 +29,6 @@ class Settings(BaseSettings):
     # gt=0 so nonsense values fail loudly at startup, not at runtime.
     max_input_chars: int = Field(10_000, gt=0)
     reading_wpm: int = Field(220, gt=0)
-    log_level: str = "INFO"
-    log_format: Literal["text", "json"] = "text"
 
     @classmethod
     def settings_customise_sources(
@@ -60,14 +57,6 @@ class Settings(BaseSettings):
             sources.append(DotEnvSettingsSource(settings_cls, env_file=path))
         sources.extend([dotenv_settings, file_secret_settings])
         return tuple(sources)
-
-    @property
-    def max_input_bytes(self) -> int:
-        r"""Worst-case request body size: 12 bytes per character (the cost of
-        ``\uXXXX``-escaping non-ASCII) plus envelope headroom. The route's
-        character check stays authoritative; this bound only rejects bodies
-        that could never contain valid input, before reading them."""
-        return self.max_input_chars * 12 + 4096
 
 
 @lru_cache

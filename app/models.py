@@ -28,15 +28,3 @@ class HealthResponse(BaseModel):
     version: str
     max_input_chars: int
     analyses: list[str]
-
-
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    details: Any = None
-
-
-class ErrorResponse(BaseModel):
-    """The single error shape (documented so /docs shows it too)."""
-
-    error: ErrorDetail

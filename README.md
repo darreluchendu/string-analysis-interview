@@ -18,7 +18,7 @@ The brief left the audience open, so:
 ```bash
 uv sync
 uv run uvicorn app.main:app --reload   # UI: http://127.0.0.1:8000 · API docs: /docs
-uv run pytest                          # 68 API tests
+uv run pytest                          # API tests
 ```
 
 ```bash
@@ -28,7 +28,7 @@ docker compose up --build              # http://localhost:8000
 Browser tests (after `uv run playwright install chromium` once):
 
 ```bash
-uv run pytest -m e2e                   # 4 Playwright tests against the live UI
+uv run pytest -m e2e                   # Playwright tests against the live UI
 ```
 
 ## API
@@ -56,26 +56,16 @@ curl -s -X POST "http://127.0.0.1:8000/analyze?analyses=word_count,top_words" \
 }
 ```
 
-Every failure uses the same envelope, so clients never parse exceptions:
+Errors use FastAPI's standard responses. An `HTTPException` returns a `detail`
+message; request validation returns a `detail` list:
 
 ```json
-{"error": {"code": "input_too_large", "message": "...", "details": {}}}
+{"detail": "Input exceeds the 10000-character limit."}
 ```
 
-| Status | Code | When |
-|---|---|---|
-| 404 | `not_found` | unknown route |
-| 405 | `method_not_allowed` | wrong verb |
-| 413 | `input_too_large` | input over the limit |
-| 422 | `validation_error` | bad body/query (details list valid analyses) |
-| 500 | `internal_error` | unexpected bug — internals stay server-side |
-| other | `http_error` | Starlette statuses not individually mapped |
-
-The size cap is enforced twice: a middleware rejects bodies whose declared
-`Content-Length` exceeds a worst-case-escaped byte bound *before* they are read, and
-the route applies the authoritative character check — which also covers chunked
-requests. Valid input at exactly the limit is never false-rejected, even with
-`\uXXXX` escaping.
+The `/analyze` route checks the text's character count and returns `413` when it
+exceeds the configured limit. FastAPI handles malformed bodies and invalid query
+parameters with its standard `422` response.
 
 ### Other endpoints
 
@@ -100,27 +90,23 @@ requests. Valid input at exactly the limit is never false-rejected, even with
 | `STRINGANALYSIS_PROFILE` | — | `dev`, `prod` or `test`: loads `config/<profile>.env` |
 | `STRINGANALYSIS_MAX_INPUT_CHARS` | `10000` | input cap, in characters |
 | `STRINGANALYSIS_READING_WPM` | `220` | reading-speed assumption |
-| `STRINGANALYSIS_LOG_LEVEL` | `INFO` | logging level |
-| `STRINGANALYSIS_LOG_FORMAT` | `text` | `text` or `json` (one JSON object per line) |
 
 Precedence: constructor args > real env vars > profile file > `.env` > defaults; an
-unknown profile or bad value fails loudly at startup. Logs go to stdout only; user
-text is never logged.
+unknown profile or bad value fails loudly at startup.
 
 ## Project structure
 
 ```
 app/
-  main.py        — app factory, routes, size guard, error handlers
+  main.py        — app factory and routes
   analysis.py    — pure analysis functions + registry (no web dependencies)
   config.py      — env-var settings (pydantic-settings)
-  errors.py      — error envelope + ApiError exception
   models.py      — pydantic schemas (the public JSON contract)
 static/
   index.html     — single-page UI (vanilla JS, no build step)
 tests/
   test_analysis.py — unit tests per function (empty, unicode, punctuation)
-  test_api.py      — integration tests via TestClient (validation, limits, envelope)
+  test_api.py      — integration tests via TestClient (validation and limits)
   test_config.py   — profile loading, precedence, loud failure
   test_ui_e2e.py   — Playwright browser tests (marked e2e, opt-in)
 config/
@@ -136,7 +122,7 @@ a 50-character limit — no monkeypatching of internals.
 
 ## Known limits
 
-- Chunked requests bypass the Content-Length pre-check; cap them at the edge
-  (reverse-proxy body-size limit) if you deploy behind one.
+- The character limit is checked after FastAPI parses the JSON body. If you expose
+  the API publicly, set a request-body size limit at the reverse proxy as well.
 - No authentication or rate limiting yet — add at the edge before exposing publicly.
 - `sentence_count` is a punctuation heuristic, by design.
