@@ -36,7 +36,7 @@
 <body>
 <main>
   <h1>String Analysis</h1>
-  <p class="sub">Paste any text and pick the analyses you want. Results appear below — no technical knowledge needed.</p>
+  <p class="sub">Paste any text and pick the analyses you want. Results appear below </p>
 
   <div id="banner" class="banner" role="alert" aria-live="polite"></div>
 
@@ -163,7 +163,7 @@ function renderResults(data) {
   const td = document.createElement("td");
   td.textContent = `${data.meta.input_chars.toLocaleString()} chars analysed in ${data.meta.processing_ms} ms`;
   metaRow.append(th, td);
-  resultsBody.append(metaRow);
+  //resultsBody.append(metaRow);
   resultsCard.hidden = false;
 }
 
