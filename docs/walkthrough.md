@@ -1,15 +1,14 @@
-# String Analysis API — Code Walkthrough
+﻿# String Analysis API — Code Walkthrough
 
 Section-by-section tour of every file: what it does, why it is shaped that way, and
 what to point at in a live review. Companion documents: `README.md` (user-facing),
 `DECISIONS.md` (the "why" behind every choice, with options and trade-offs).
 
-State at the final commit: **72 tests passing (68 API + 4 browser e2e), ruff clean,
-Docker image builds and runs healthy as a non-root user, CI runs lint + tests +
-e2e + an image smoke on every push.** The solution went through a critical review
-after implementation; the two substantive bugs it found (escaped-unicode
-false-rejection, ASCII-only `top_words`) are fixed here with regression tests — the
-story is in `DECISIONS.md` → "Post-review fixes".
+State at the final commit: **58 default pytest tests pass, with 5 Playwright browser
+tests available through the `e2e` marker (63 tests collected in total), ruff clean,
+and Docker/CI configurations present for container smoke testing.** The
+implementation has Unicode-aware `top_words`, an exact 10,000-character default
+input limit, and regression coverage for important edge cases.
 
 > **Where these docs live:** readable copies of this walkthrough, `DECISIONS.md` and
 > the generated HTML pages ship in the repo under `docs/`; the editable sources and
@@ -28,11 +27,10 @@ story is in `DECISIONS.md` → "Post-review fixes".
 |---|---|---|
 | `app/config.py` | settings from environment variables | pydantic-settings only |
 | `app/models.py` | the public JSON contract (pydantic schemas) | pydantic only |
-| `app/errors.py` | error envelope + `ApiError` exception | fastapi.responses |
 | `app/analysis.py` | pure analysis functions + registry | config (for wiring only) |
-| `app/main.py` | web layer: factory, routes, middleware, handlers | everything above |
+| `app/main.py` | web layer: factory, routes, and handlers | everything above |
 | `static/index.html` | single-page UI for non-developers | the HTTP API only |
-| `tests/` | 72 tests: unit + integration + browser e2e | the `app` package |
+| `tests/` | 58 default tests + 5 browser e2e tests | the `app` package |
 
 The dependency arrows point one way: **web → domain → config**. The analysis functions
 never import FastAPI, so they are testable without an app and reusable anywhere.
@@ -45,23 +43,20 @@ tests run the identical code with a 50-character limit.
 2. The UI calls `GET /health` → it learns the character limit and the analysis
    catalogue. Single source of truth: nothing about the contract is hardcoded in the UI.
 3. User submits → `POST /analyze?analyses=word_count,...` with JSON body `{"text": ...}`.
-4. **Size-guard middleware**: if the declared `Content-Length` exceeds the byte bound
-   (`chars × 12 + 4 KiB`, sized for worst-case JSON escaping), the request is rejected
-   with `413` *before the body is read or buffered*.
-5. Routing → pydantic parses the body (`AnalyzeRequest`): missing/wrong-typed field →
-   `422` envelope with sanitised per-field details.
+4. Routing → pydantic parses the body (`AnalyzeRequest`): missing/wrong-typed field →
+   FastAPI's standard `422` response.
 6. Route handler: the **authoritative** character check (`len(text) > max_input_chars`
-   → `413` envelope). This also covers chunked requests that carry no Content-Length.
+   → `413` with a standard `detail` string). This covers every decoded request,
+   including chunked requests that carry no `Content-Length`.
 7. `_parse_requested_analyses`: case-insensitive, whitespace-tolerant, duplicates
    collapsed order-preserving, at least one required; unknown name → `422` with the
    valid list attached so the client can self-correct.
 8. Each selected analysis runs over the text — pure functions, no side effects.
-9. Response: `{analyses, results, meta}`. Any failure at any layer leaves the **same**
-   error envelope; an unexpected bug becomes a generic `500` while the full traceback
-   is logged server-side only.
+9. Response: `{analyses, results, meta}`. Validation failures use FastAPI's standard
+   `detail` responses; application failures use FastAPI's normal HTTP behavior.
 
-Every request — whatever the outcome — leaves exactly one log line behind
-(accepted: INFO, rejected: WARNING); user text is never logged (see §6).
+The route logs character count, requested analyses, and processing time. User text
+is never logged.
 
 ## 1. The toolbox — every tool in this project
 
@@ -75,19 +70,18 @@ Every request — whatever the outcome — leaves exactly one log line behind
 
 ```
  browser ──HTTP──▶ uvicorn ──ASGI──▶ FastAPI app (create_app)
-   UI          ┃     (socket +      ┃   ├ size-guard middleware (too big? 413)
-              ┃     HTTP parser)    ┃   ├ route table (@app.get/post → function)
-              ┃                     ┃   ├ pydantic validates the JSON body / query
+   UI          ┃     (socket +      ┃   ├ route table (@app.get/post → function)
+              ┃     HTTP parser)    ┃   ├ pydantic validates JSON/query input
               ┃                     ┃   └ analysis functions (pure Python)
               ┗━━━━━━━━━━━━━━━━━━━━━┛        │
-       one JSON envelope back                  ▼
-       (success or error)              stdout log line
+       JSON success or FastAPI error          ▼
+                                        stdout log line
 ```
 
 Read it left to right: a request arrives over the network, gets parsed by uvicorn,
-is handed to FastAPI as an *ASGI message*, passes through the size guard, lands in a
-route function, is validated by pydantic, is computed by `analysis.py`, and leaves
-as one JSON envelope — with exactly one log line written along the way. Every file
+is handed to FastAPI as an *ASGI message*, lands in a route function, is validated
+by pydantic, is computed by `analysis.py`, and leaves as a JSON success response or
+FastAPI error response — with a processing log written for successful analyses. Every file
 in this project sits somewhere on that line; the sections below walk it in order.
 
 ### Python (the runtime)
@@ -129,8 +123,9 @@ rules and either produces a clean typed object or raises a precise error.
 pydantic-settings is its configuration sibling: same idea, but reads from environment
 variables instead of JSON.
 
-**Where it shows up:** `app/models.py` (every request/response shape — `AnalyzeRequest`,
-`AnalyzeResponse`, `ErrorResponse`), `app/config.py` (`Settings`).
+**Where it shows up:** `app/models.py` (every request/response shape —
+`AnalyzeRequest`, `AnalyzeResponse`, `ResponseMeta`, `HealthResponse`) and
+`app/config.py` (`Settings`).
 
 **Why it's needed / if removed:** FastAPI *uses* pydantic underneath — if removed,
 FastAPI loses its input validation, its OpenAPI schema (the `/docs` page is literally
@@ -147,8 +142,8 @@ validation via pydantic, dependency injection, and auto-generated docs. You'll s
 both names: FastAPI's `ExceptionHandlers`, `Request`, `Response` all originate in
 Starlette; FastAPI re-exports them.
 
-**Where it shows up:** `app/main.py` (`create_app()` factory, routes, handlers),
-`app/errors.py` (the handler signatures take Starlette types).
+**Where it shows up:** `app/main.py` (`create_app()` factory, routes, and
+FastAPI endpoint handlers).
 
 **Why it's needed / if removed:** this is the part that speaks HTTP. If removed you'd
 hand-write socket parsing, routing, JSON handling, and docs generation — weeks of
@@ -173,20 +168,13 @@ network — `import app.main` would work but no browser could ever connect.
 
 ### the `logging` module (stdlib)
 
-**What it is:** Python's built-in structured logging. You emit *records* (message +
-severity level); *handlers* decide where they go (stdout, a file, ...); *formatters*
-decide how each line looks. One `logging.Formatter` subclass swaps text for JSON
-(`JsonLogFormatter`, in `app/main.py`).
+**What it is:** Python's built-in logging system.
 
-**Where it shows up:** `app/main.py` (`_configure_logging`, the per-request log
-line). Configuration comes from env vars — `STRINGANALYSIS_LOG_LEVEL`,
-`STRINGANALYSIS_LOG_FORMAT`.
+**Where it shows up:** `app/main.py` writes an INFO line for a successful analysis,
+including character count, analysis names, and processing time.
 
-**Why it's needed / if removed:** without logs, a production incident is a blank
-page — you can't see what was requested, how long it took, or why something failed.
-Logs go to stdout only (the twelve-factor convention: the runtime, not the app,
-decides where output is stored). The README's *Logs* section says exactly where to
-find them in every deployment shape.
+**Why it's needed / if removed:** logs make request outcomes and processing time
+observable. Submitted text is deliberately excluded.
 
 ### pytest (+ TestClient, fixtures, markers)
 
@@ -205,9 +193,8 @@ find them in every deployment shape.
 **Where it shows up:** all of `tests/`.
 
 **Why it's needed / if removed:** without a test suite, every "fix" is a guess and
-every refactor is a gamble. The 61 API tests are the safety net that let the code be
-changed aggressively; the marker split keeps them fast by default and still runnable
-on demand.
+every refactor is a gamble. The 58-test default suite is the safety net that lets
+the code be changed aggressively; the marker split keeps browser tests opt-in.
 
 ### Playwright (a real browser, driven by code)
 
@@ -259,7 +246,7 @@ fresh virtual machine ("runner"), checks out the code, and executes the workflow
 file step by step. If any step fails, the push is marked red.
 
 **Where it shows up:** `.github/workflows/ci.yml` — two jobs in parallel: `test`
-(uv sync → ruff → 61 API tests → Chromium install → 4 e2e tests) and `docker`
+(uv sync → ruff → 58 default tests → Chromium install → 5 e2e tests) and `docker`
 (image build + `/health` smoke from inside the container).
 
 **Why it's needed / if removed:** tests that only run locally are tests that rot.
@@ -339,9 +326,6 @@ class Settings(BaseSettings):
     # gt=0 so nonsense values fail loudly at startup, not at runtime.
     max_input_chars: int = Field(10_000, gt=0)
     reading_wpm: int = Field(220, gt=0)
-    log_level: str = "INFO"
-    log_format: Literal["text", "json"] = "text"
-
     @classmethod
     def settings_customise_sources(
         cls,
@@ -370,15 +354,6 @@ class Settings(BaseSettings):
         sources.extend([dotenv_settings, file_secret_settings])
         return tuple(sources)
 
-    @property
-    def max_input_bytes(self) -> int:
-        r"""Worst-case request body size: 12 bytes per character (the cost of
-        ``\uXXXX``-escaping non-ASCII) plus envelope headroom. The route's
-        character check stays authoritative; this bound only rejects bodies
-        that could never contain valid input, before reading them."""
-        return self.max_input_chars * 12 + 4096
-
-
 @lru_cache
 def get_settings() -> Settings:
     """Cached settings instance — environment parsed once per process."""
@@ -394,24 +369,17 @@ What to say about it:
   a negative `reading_wpm` raises a validation error at process start — never a
   nonsense 413-on-every-request at 3am. (A review found this was claimed but not
   enforced; now it is, with a test.)
-- **`max_input_bytes` is derived, not duplicated**: one property computes the byte
-  bound from the char limit, so the two can never drift. The `× 12` factor is the
-  worst case of JSON escaping — `\uXXXX` is 6 bytes for BMP characters, surrogate
-  pairs 12 — which is why valid escaped input at exactly the limit is never
-  false-rejected (regression test in `test_api.py`).
 - **`lru_cache` on `get_settings()`**: environment parsed once per process;
   `create_app` can still take an explicit `Settings` for tests, so the cache never
   interferes with testability.
-- **`log_format` is a `Literal`**: only `"text"` or `"json"` are accepted — a typo
-  fails at startup like every other bad setting, not silently at 3am.
 
 ### How the tools show up in this file: pydantic-settings, mechanically
 
 At construction, `Settings()` reads every `STRINGANALYSIS_*` variable out of
 `os.environ` — pydantic-settings maps `env_prefix = "STRINGANALYSIS_"` plus each
 field name to a variable name (`MAX_INPUT_CHARS` → `STRINGANALYSIS_MAX_INPUT_CHARS`).
-The `Field` constraints (`gt=0`) and the `Literal` choices are enforced at
-that moment: a bad value raises `ValidationError` *before a single route can serve
+The `Field` constraints (`gt=0`) are enforced at that moment: a bad value raises
+`ValidationError` *before a single route can serve
 traffic* — that's why the tests assert on startup failure rather than request-time
 behaviour. `get_settings()` wraps the whole thing in `@lru_cache`, so the environment
 is read exactly once per process — and tests get one obvious thing to clear between
@@ -422,16 +390,15 @@ validated Python objects, or fail loudly at boot.
 
 `STRINGANALYSIS_PROFILE=dev|prod|test` makes `Settings` also read
 `config/<profile>.env` — three committed examples of the same code running under
-different environments (`dev.env`: DEBUG logs; `prod.env`: INFO + JSON logs;
-`test.env`: 50-char limit, quiet logs). The wiring is pydantic-settings'
+different environments (`dev.env`: 55-char limit; `prod.env`: 10,000-char limit;
+`test.env`: 50-char limit). The wiring is pydantic-settings'
 `settings_customise_sources` hook: it prepends a `DotEnvSettingsSource` for the
 profile file *between* real env vars and `.env`, giving the layer order
 **init kwargs > env vars > profile file > `.env` > defaults**. An unknown profile
 name raises `ValueError` at construction — the same fail-loudly-at-boot rule as
-every other bad setting. `docker-compose.yml` ships with `STRINGANALYSIS_PROFILE=prod`
-so the container runs the production profile out of the box; real env vars still win,
-which is how CI and ad-hoc runs override anything. `tests/test_config.py` pins all
-seven of these behaviours.
+every other bad setting. `docker-compose.yml` sets `STRINGANALYSIS_PROFILE=dev`;
+real env vars still win, which is how CI and ad-hoc runs override anything.
+`tests/test_config.py` pins the defaults, profiles, precedence, and profile failures.
 
 ## 3. `app/models.py` — the public JSON contract
 
@@ -467,90 +434,46 @@ class HealthResponse(BaseModel):
     analyses: list[str]
 
 
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    details: Any = None
-
-
-class ErrorResponse(BaseModel):
-    """The single error shape (documented so /docs shows it too)."""
-
-    error: ErrorDetail
 ```
 
 Design points: `text: str` makes pydantic enforce "a string, present" at the boundary
 — the route never sees a non-string. `results` is an open `dict` keyed by analysis
-name so adding an analysis never breaks the response schema. `ErrorResponse` exists
-mainly so `/docs` *shows* the error shape, not just describes it in prose.
+name so adding an analysis never breaks the response schema.
 
 ### How the tools show up in this file: pydantic, mechanically
 
 Each class is a set of *annotations* (`text: str`, `processing_ms: float`) that
 pydantic turns into runtime rules at call time. Incoming: FastAPI validates the body
 against `AnalyzeRequest` — a missing or wrong-typed `text` produces a field-precise
-`ValidationError`, which the app's handler turns into the 422 envelope (the `analyses`
-query parameter is checked separately against the registry). Outgoing:
+`ValidationError`, which FastAPI serializes into the standard 422 `detail` response
+(the `analyses` query parameter is checked separately against the registry). Outgoing:
 `AnalyzeResponse` and `ResponseMeta` shape the response JSON and pin its types and
 key order. The same annotations also generate the OpenAPI schema, so `/docs` is
 *built from these classes* — the documentation cannot drift from the code. **The tool's
 job in one line:** one declaration that validates input, shapes output, and documents
 the API.
 
-## 4. `app/errors.py` — one shape for every failure
+## 4. HTTP error behavior
 
-> **In plain words:** no matter how something breaks, the answer looks the same — a
-> small JSON `error` object with a code and a human message. Clients never have to
-> guess what failed or parse exceptions.
+> **In plain words:** the routes use FastAPI's normal HTTP responses. A 413 is used
+> for text over the character limit, 422 is used for invalid or malformed input,
+> and validation details remain in FastAPI's standard `detail` field.
 
-```python
-class ErrorCode:
-    """Stable machine-readable error codes (part of the public contract)."""
+The current implementation does not contain a custom `app/errors.py`, custom error
+codes, or a custom JSON error envelope:
 
-    VALIDATION_ERROR = "validation_error"
-    INPUT_TOO_LARGE = "input_too_large"
-    NOT_FOUND = "not_found"
-    METHOD_NOT_ALLOWED = "method_not_allowed"
-    INTERNAL_ERROR = "internal_error"
-    # Fallback for Starlette statuses not individually mapped (e.g. 400).
-    HTTP_ERROR = "http_error"
+- Input over the configured character limit raises `HTTPException(status_code=413)`
+  with a human-readable `detail`.
+- Unknown, missing, or empty analysis selections raise `HTTPException` with 422.
+- Pydantic rejects wrong or missing request fields with FastAPI's standard 422
+  response.
+- Malformed JSON also produces FastAPI's standard 422 response.
+- Starlette handles unmatched routes and unsupported methods with its normal HTTP
+  responses.
 
-
-class ApiError(Exception):
-    """Expected, client-facing failure, rendered by the handler in app/main.py."""
-
-    def __init__(self, status_code, code, message, details=None): ...
-
-
-def error_response(status_code, code, message, details=None) -> JSONResponse:
-    """Build the single error shape every endpoint failure uses."""
-    body = {"code": code, "message": message}
-    if details is not None:
-        body["details"] = details
-    return JSONResponse(status_code=status_code, content={"error": body})
-```
-
-- **Codes are constants, not strings scattered in handlers** — clients can branch on
-  `code` without parsing message text. They are the public contract, documented in
-  the README table.
-- **`ApiError` for expected failures**: route code raises it; one handler converts it
-  to the envelope. Business logic never constructs HTTP responses.
-- **One factory** means every error path — validation, oversize, routing, bugs —
-  produces the identical structure. The UI can render any error uniformly.
-- `details` is optional machine-readable extras (e.g. the valid analyses list on a
-  422, or `received_chars` on a 413).
-
-### How the tools show up in this file: FastAPI's exception dispatch, mechanically
-
-When *anything* escapes a route function, FastAPI consults a handler table keyed by
-exception class. `_register_error_handlers` populates that table with four entries:
-`ApiError` (its own status + envelope), `RequestValidationError` (pydantic's 422),
-`StarletteHTTPException` (framework-generated 404/405/…), and a catch-all
-`Exception` (500, with the real message replaced by a fixed string). Each handler is
-a plain async function taking `(request, exc)` and returning a JSON `Response` —
-which is why *every* failure leaves through the same door wearing the same envelope.
-**The tool's job in one line:** guarantee that no exception can ever escape as a raw
-stack trace or an inconsistent error shape.
+The UI reads `data.detail`, so both string details and Pydantic's detail arrays are
+rendered in the banner as plain text. This is a deliberately smaller contract than
+a bespoke error-envelope abstraction.
 
 ## 5. `app/analysis.py` — the pure domain
 
@@ -675,15 +598,13 @@ answers with the smallest possible machinery.
 
 ## 6. `app/main.py` — the web layer
 
-> **In plain words:** the receptionist. Requests come in at the door, the size guard
-> turns away oversized ones, the brain does the counting, and every answer — success
-> or failure — leaves through the same exit, and every one of them leaves a
-> log line behind.
+> **In plain words:** the receptionist. Requests come in at the door, route validation
+> rejects bad input, the brain does the counting, and successful answers include
+> processing metadata.
 
 Structure, top to bottom: module docstring (how to run it) → imports (including the
 five schemas from `app/models.py`) → `VERSION`, `STATIC_DIR`, logger →
-`create_app()` factory → routes → middleware registration → error handlers →
-`app = create_app()`.
+`create_app()` factory → routes → `app = create_app()`.
 
 ### The factory
 
@@ -693,8 +614,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     analyses = build_analyses(settings)
     available = sorted(ANALYSIS_DESCRIPTIONS)
 
-    _configure_logging(settings.log_level, settings.log_format)
-
     app = FastAPI(
         title="String Analysis API",
         version=VERSION,
@@ -703,9 +622,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"Maximum input size: {settings.max_input_chars} characters (HTTP 413 when exceeded)."
         ),
     )
-    _register_error_handlers(app)
-    _register_size_guard(app, settings)
-
     @app.post("/analyze", ...)
     async def analyze(...): ...
 
@@ -725,8 +641,7 @@ app = create_app()  # module-level instance used by uvicorn and tests
   config; the module-level `app = create_app()` is what uvicorn imports. Tests build
   their own app with `max_input_chars=50` and assert the limit logic on the *identical*
   code path — including that the error body reports `50`.
-- **`async def` handlers with zero awaits**: routes are declared `async def` (the
-  size-guard middleware must be async in starlette, and the routes follow suit) but
+- **`async def` handlers with zero awaits**: routes are declared `async def`, but
   nothing inside blocks — the analyses are synchronous pure functions running in
   ~1ms. If the work were ever heavy, it would move to a task queue rather than block
   the event loop (DECISIONS #1).
@@ -734,22 +649,16 @@ app = create_app()  # module-level instance used by uvicorn and tests
 ### The `/analyze` route, step by step
 
 ```python
-@app.post("/analyze", response_model=AnalyzeResponse, responses={413: ..., 422: ...})
+@app.post("/analyze", response_model=AnalyzeResponse)
 async def analyze(
     body: AnalyzeRequest,
     analyses_param: str = Query(..., alias="analyses", description=...),
 ) -> AnalyzeResponse:
-    # Authoritative limit: covers chunked bodies (no Content-Length) and
-    # unicode escapes alike.
+    # Authoritative limit: covers decoded text and chunked requests.
     if len(body.text) > settings.max_input_chars:
-        raise ApiError(
-            413,
-            ErrorCode.INPUT_TOO_LARGE,
-            f"input exceeds the maximum of {settings.max_input_chars} characters",
-            details={
-                "max_input_chars": settings.max_input_chars,
-                "received_chars": len(body.text),
-            },
+        raise HTTPException(
+            status_code=413,
+            detail=f"Input exceeds the {settings.max_input_chars}-character limit.",
         )
 
     requested = _parse_requested_analyses(analyses_param, available)
@@ -774,8 +683,7 @@ async def analyze(
 
 Ordering is deliberate: size check before any work; parse/validate the query param
 before running analyses; time only the analysis execution (not parsing) so the metric
-means what it says. `responses={413: ..., 422: ...}` documents both error shapes in
-the OpenAPI UI.
+means what it says.
 
 ### Query-param parsing (`_parse_requested_analyses`)
 
@@ -783,19 +691,15 @@ the OpenAPI UI.
 def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
     names = [part.strip().lower() for part in raw.split(",") if part.strip()]
     if not names:
-        raise ApiError(
-            422,
-            ErrorCode.VALIDATION_ERROR,
-            "no analyses requested; provide at least one via the 'analyses' query parameter",
-            details={"valid_analyses": available},
+        raise HTTPException(
+            status_code=422,
+            detail="Select at least one analysis.",
         )
     unknown = [name for name in names if name not in available]
     if unknown:
-        raise ApiError(
-            422,
-            ErrorCode.VALIDATION_ERROR,
-            f"unknown analyses: {', '.join(unknown)}",
-            details={"valid_analyses": available, "unknown": unknown},
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown analyses: {', '.join(unknown)}. Valid analyses: {', '.join(available)}.",
         )
     return list(dict.fromkeys(names))  # dedupe, order preserved
 ```
@@ -803,62 +707,9 @@ def _parse_requested_analyses(raw: str, available: list[str]) -> list[str]:
 Case-insensitive, whitespace-tolerant; **all** unknown names are reported at once
 (not one per request); duplicates collapsed order-preserving via `dict.fromkeys`. A
 *missing* `analyses` param never reaches this function — FastAPI's required-query
-validation catches it and lands in the same 422 envelope. Repeated `?analyses=` query
+validation catches it and lands in the standard 422 response. Repeated `?analyses=` query
 params follow starlette's built-in rule: **last value wins** (a deliberate framework
 default, documented — DECISIONS "Minor defaults").
-
-### The size-guard middleware
-
-```python
-@app.middleware("http")
-async def reject_oversized_body(request: Request, call_next):
-    length = request.headers.get("content-length")
-    if request.method == "POST" and length is not None:
-        try:
-            declared = int(length)
-        except ValueError:
-            declared = -1  # malformed header — fall through to normal handling
-        if declared > settings.max_input_bytes:
-            logger.warning("rejected oversize request: content-length=%s", length)
-            max_chars = settings.max_input_chars
-            return error_response(
-                413,
-                ErrorCode.INPUT_TOO_LARGE,
-                f"request body exceeds the maximum size ({max_chars} characters of text)",
-                details={"max_input_chars": max_chars},
-            )
-    return await call_next(request)
-```
-
-Two-layer enforcement, and an honest caveat (README states it too):
-
-1. This middleware reads only the **declared** `Content-Length` (on POSTs) and rejects
-   before any body is read or buffered — a 1 GB upload *declaring* its size never
-   touches memory.
-2. A client can omit or lie about Content-Length (chunked transfer). For those, the
-   route's `len(body.text)` check is authoritative — but starlette has already
-   buffered the whole body by then. A production hardening step: cap the body at a
-   reverse proxy/ASGI server for chunked clients. Not done here because it needs
-   deployment-specific config, and the 10k-char API limit is the product decision
-   anyway.
-
-The route re-checks (defence in depth): if middleware ordering ever changes, the limit
-still holds. A malformed (non-numeric) Content-Length header is deliberately *not*
-second-guessed: the guard sets `declared = -1` and lets normal handling deal with it,
-so such requests still leave the standard error path rather than a bespoke one.
-
-### Error handlers — four, all producing one envelope
-
-| Handler | Catches | Status | Notes |
-|---|---|---|---|
-| `api_error_handler` | `ApiError` raised in route code | its own | the expected-failure path |
-| `validation_exception_handler` | `RequestValidationError` (pydantic at the boundary) | 422 | details is a list of `{field, message, type}` — pydantic's `input` (the submitted value) is dropped, so error bodies can't echo user content back |
-| `http_exception_handler` | `StarletteHTTPException` (404, 405…) | its own | 404 → `not_found`, 405 → `method_not_allowed`, anything else → `http_error`; message is starlette's detail text |
-| `unhandled_error_handler` | anything unexpected | 500 | **traceback logged server-side; client gets a generic message** — internal paths and stack frames never cross the wire (asserted by `test_500_uses_envelope_without_leaking_internals`) |
-
-`_configure_logging(level, fmt)` runs inside the factory, before any request, so the
-configured level and format apply from the very first line logged — and it guards on
-the root logger so repeated factory calls (tests) don't fight over handlers.
 
 ### What gets logged (and what never does)
 
@@ -871,17 +722,8 @@ logger.info(
 )
 ```
 
-Analysis names, character count, duration — never the text itself. The same for error
-paths: a failure logs status/code/limit but not content. That is both a privacy and a
-log-volume decision (DECISIONS #12).
-
-### Structured JSON logs
-
-`STRINGANALYSIS_LOG_FORMAT=json` swaps the root logger's formatter for
-`JsonLogFormatter`: one JSON object per line (`ts`, `level`, `logger`, `message`,
-plus `request_id` and `exception` when present) — machine-greppable output a log
-shipper can ingest directly. The default stays `text` so a developer's terminal
-remains human-readable. The choice is validated at startup like every other setting.
+Analysis names, character count, duration — never the text itself. This is a privacy
+and log-volume decision (DECISIONS #12).
 
 ### How the tools show up in this file: FastAPI's machinery, mechanically
 
@@ -890,13 +732,10 @@ means tests construct an app with test settings without touching module globals.
 The `@app.post` / `@app.get` decorators register each function in Starlette's routing
 table (path + HTTP method → handler). For a matched request, FastAPI inspects the
 handler's signature: a pydantic-typed parameter means *validate the JSON body*,
-`Query(...)` defaults mean *parse and coerce query parameters*, and `Depends` would
-mean *inject a shared dependency* (unused here — deliberately kept simple).
-`app.add_middleware` wraps the ASGI call chain: each middleware receives the request
-plus a `call_next` callable, so the size guard can run *before* any route sees the
-body — rejecting early is the entire point. `FileResponse` streams `index.html` off
-disk; `JSONResponse` serialises envelopes. **The tool's job in one line:** own the
-HTTP surface — routing, validation wiring, middleware ordering — so every route
+`Query(...)` defaults mean *parse and coerce query parameters*, and `Depends` would mean *inject a shared dependency* (unused here — deliberately kept simple).
+`FileResponse` streams `index.html` off disk and Pydantic/FastAPI serializes the
+success and validation response shapes. **The tool's job in one line:** own the
+HTTP surface — routing and validation — so every route
 function stays a few lines of pure logic.
 
 ## 7. `static/index.html` — the UI for non-developers
@@ -937,7 +776,7 @@ data** — pasted text containing `<script>` or markup renders as inert text. Th
 `renderResults` loop builds rows with DOM APIs for the same reason.
 
 **Errors in the UI**: the fetch handler checks `res.ok`; on failure it reads the
-envelope and shows `err.message` (plus the valid-analyses list when present) in a
+`detail` value and shows its text (plus the valid-analyses list when present) in a
 `role="alert"` banner. The user never sees a raw status code or stack trace.
 
 **"Copy JSON"** copies the last raw response (`JSON.stringify(lastResponse, null, 2)`)
@@ -953,15 +792,15 @@ every result row with `document.createElement` + `element.textContent` +
 `appendChild`: textContent inserts a *text node*, so a pasted `<script>` tag stays
 an inert string forever — innerHTML would *parse* markup, which is the XSS hole the
 e2e test proves closed. "Copy JSON" is `JSON.stringify(lastResponse, null, 2)` plus
-the Clipboard API. The error branch reads `data.detail.message`, so UI failures show
-exactly the envelope the API produced. **The tool's job in one line:** give
+the Clipboard API. The error branch accepts a string `detail` or a Pydantic detail array and renders
+it as plain text. **The tool's job in one line:** give
 non-developers a surface, built from three plain web technologies with no framework
 to audit.
 
-## 8. `tests/` — what the 72 tests prove
+## 8. `tests/` — what the tests prove
 
-> **In plain words:** a safety net — 68 fast tests that need no server, plus 4 that
-> drive a real browser against the real page. Default runs skip the browser ones.
+> **In plain words:** a safety net — 58 default tests that need no browser, plus 5
+> Playwright tests that drive a real browser against the real page.
 
 Three files. `tests/test_analysis.py` and `tests/test_api.py` run with plain
 `uv run pytest tests -q` (no running server; the e2e marker is deselected by
@@ -980,26 +819,15 @@ default).
 
 - 200 with all analyses; subset selection honoured in request order.
 - Case-insensitivity (`WORD_COUNT`), whitespace tolerance, duplicate collapsing.
-- Missing or empty param → 422 `validation_error`; unknown name → 422 with
-  `valid_analyses` **and** the `unknown` list in details; malformed JSON body → 422.
+- Missing or empty param → 422; unknown name → 422 with the valid analysis names in
+  FastAPI's `detail` string; malformed JSON body → 422.
 - **Limit enforcement**: app built with `max_input_chars=50` — 51 chars → 413,
   50 chars → 200, and the error body reports `max_input_chars: 50` (proves
   config injection works end to end).
-- **Oversized Content-Length pre-check**: against the 50-char-limit app (byte bound
-  50×12+4096 = 4,696), a 5,000-byte body → 413 from the middleware — the route never
-  runs.
 - **Escaped-unicode regression** (post-review): 10,000 CJK characters — exactly at
-  the default limit — JSON-dumped with `ensure_ascii=True`, so the wire body exceeds
-  40 KB → **200, not 413**, with `meta.input_chars == 10_000`. This pins the `×12`
-  byte bound against the false-rejection bug.
-- 404 unknown path, 405 wrong method, both in envelope shape.
-- **500 no-leak**: the test monkeypatches `app.analysis.word_count` to raise
-  `RuntimeError("secret internal detail")` *before* `create_app` (so `build_analyses`
-  binds the broken function) and runs with `raise_server_exceptions=False` → 500
-  envelope, and the string "secret" appears nowhere in the response.
+  the default limit — JSON-dumped with `ensure_ascii=True` — returns **200** with
+  `meta.input_chars == 10_000`.
 - Health shape and metadata correctness.
-- **JSON logs**: `JsonLogFormatter` emits one parseable object per line with
-  `request_id`/`exception` fields; a bad `LOG_FORMAT` value fails validation.
 
 `tests/test_ui_e2e.py` — the browser tests (Playwright, marked `e2e`):
 
@@ -1115,7 +943,7 @@ uv sync
 uv run uvicorn app.main:app --reload
 
 # tests / lint
-uv run pytest tests -q          # 68 fast tests; e2e deselected by default
+uv run pytest                   # 58 default tests; e2e deselected by default
 uv run pytest -m e2e -q         # browser tests (needs: uv run playwright install chromium)
 uv run ruff check .
 
@@ -1141,10 +969,7 @@ locked environment running the exact app object, in dev or in production.
 
 ## 11. Known limits and next steps
 
-Of the original next-steps list, browser tests (Playwright e2e) and structured
-logging are done, and the CI pipeline arrived with them; a `/metrics` endpoint was
-built and then removed at the owner's request — logs-to-stdout is the observability
-story. What remains is an honest list —
+What remains is an honest list —
 also in the README's Known limits — because knowing your own limits *is* part of the
 senior signal:
 
